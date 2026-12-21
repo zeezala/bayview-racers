@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const H=require('../highway-core.js');
+const {route}=require('../highway-layout.json');
+const points=route.map(([x,y],i)=>[i/4,x,y,25,90]);
+const duration=points.at(-1)[0];
+const times=H.sectorTimes(points,duration);
+assert.equal(times.length,3);
+assert.equal(times.reduce((a,b)=>a+b),duration*1000);
+assert.deepEqual(H.sectorTimes(points,duration+1),[times[0],times[1],times[2]+1000]);
+assert.equal(H.sectorTimes(points.slice(0,120),duration),null);
+assert.equal(H.sectorCrossing(0,[0,120,-1033],[.2,100,-1033]),null);
+assert.equal(H.sectorCrossing(0,[0,100,-1033],[1,120,-1033]),null);
+assert.equal(H.sectorCrossing(0,[0,100,287],[.2,120,287]),null);
+assert.equal(H.sectorCrossing(0,[0,100,-1033],[.2,120,-1033]),.1);
+const trace=points.map(([t,x,y])=>[t*1000,Math.round(x*10),Math.round(y*10),324,1,0]);
+assert.equal(H.traceSectors(trace).length,3);
+assert.deepEqual(H.traceSectors(H.anchorTrace({points,duration},trace)),times);
+console.log('PASS Highway ordered sectors, legacy trace, shared timestamps and corrected finish');

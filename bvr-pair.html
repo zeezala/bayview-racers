@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pair extension · Bayview Racers</title>
+<style>
+*{box-sizing:border-box}
+body{min-height:100vh;margin:0;color:#f3faff;background:radial-gradient(ellipse at 90% 0,#153947,transparent 58%),#08111a;font:14px/1.5 "Segoe UI",sans-serif}
+main{padding:18px 22px;max-width:530px;margin:auto}
+header{display:flex;align-items:center;gap:12px;color:#7fb9ff;font:700 12px Consolas,monospace;letter-spacing:.1em}
+h1{font:italic 1000 29px/1.12 'Arial Black',Arial,sans-serif;letter-spacing:-.04em;margin:19px 0 8px;overflow-wrap:anywhere}
+p{color:#b4c7d7;margin:7px 0 12px}
+#choices p{font-size:13px}
+#choices strong{color:#e7f2fe}
+label{display:flex;gap:12px;border:1px solid #2a4053;border-radius:10px;padding:14px;margin-bottom:12px;background:#101e2b;cursor:pointer}
+label:has(:checked){background:#112c49;border-color:#477ebb}
+input{width:18px;height:18px;flex-shrink:0;accent-color:#7fb9ff;margin:2px 0}
+span{color:#bbcedc;font-size:13px}
+b{display:block;color:white;font-size:15px;margin-bottom:5px}
+footer{display:flex;gap:10px}
+button{color:white;border:1px solid #395164;background:#122231;padding:13px 15px;border-radius:7px;cursor:pointer;font:700 14px "Segoe UI",sans-serif}
+#confirm{flex:1;background:#7fb9ff;color:#06161e;border:none}
+button:disabled{opacity:.42;cursor:default}
+#status{font-size:13px}
+[hidden]{display:none}
+</style>
+<main>
+<header><img src="icon48.png" width="40" height="40" alt="BVR"> BAYVIEW RACERS</header>
+<h1 id="driver">Checking profile…</h1>
+<p id="destination">bvracers.xyz</p>
+<section id="choices" hidden>
+<label><input id="allOnline" type="checkbox" aria-describedby="sharedData fullTrace status"><span><b>Connect and enable online features</b>Show records before each race. Automatically share my new weekly bests for each car and route, even if slower than my all-time best.</span></label>
+<p id="sharedData">Anyone visiting the website can see my name, time, car, route, finish date, race week, BoP and analysis with speed, driving inputs and my path on the track.</p>
+<p id="fullTrace"><strong>Full telemetry</strong> is also sent for supported uploads, even without a record. It includes 3D positions, speed, pedals, impacts and Highway nitrous. Other paired drivers can use it only while I hold a weekly or all-time record.</p>
+</section>
+<p id="status" role="status">Runs recorded while unpaired will belong to this profile. Pairing sends no past runs. Database → Share best times sends all eligible unshared bests, including earlier weeks.</p>
+<footer><button id="cancel">Cancel</button><button id="confirm" disabled>Connect &amp; share</button></footer>
+</main><script src="block-notice.js"></script><script src="bvr-pair.js"></script></html>

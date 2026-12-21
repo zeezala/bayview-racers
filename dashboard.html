@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bayview Racers · Settings &amp; Backup</title>
+  <link rel="stylesheet" href="dashboard.css">
+  <link rel="stylesheet" href="database-share.css">
+</head>
+<body>
+  <header><div class="brand">BAYVIEW <span>RACERS</span></div><a href="database.html">← Database</a></header>
+  <main>
+    <div class="heading">
+      <h1>Settings &amp; Backup</h1>
+      <div class="profile"><span>Driver profile</span><strong id="linkedDriver" role="status">Checking…</strong></div>
+    </div>
+    <div id="status" role="status"></div>
+    <section id="settings">
+      <div class="panel settings">
+        <h2>Import & export</h2>
+        <p>Save runs, references and HUD settings to a file on this device. Your website connection stays on this device.</p>
+        <button id="backup">Export full backup (.json.gz)</button>
+        <button id="preset">Export HUD preset</button>
+        <hr>
+        <label>Choose file<input id="file" type="file" accept=".json,.gz,application/json,application/gzip"></label>
+        <label>Import mode<select id="importMode"><option value="" selected disabled>Choose import action…</option><option value="runs">Import runs only (friends / shared files)</option><option value="restore">Restore my full backup (merge)</option><option value="replace">Restore exact snapshot (replace current runs)</option><option value="hud">Restore HUD only from full backup</option><option value="preset">Import HUD preset (appearance only)</option></select></label>
+        <p id="fileInfo" class="muted" role="status">Choose a file to see its contents.</p>
+        <button id="import">Import file</button>
+        <p class="muted">Imports merge runs without deleting your current history. Identical runs are skipped even if their IDs differ. Restore replaces your saved settings and references. Exact snapshot additionally replaces all current runs; shared imports never change your personal records or settings. Close the game before restoring or importing a preset, then reopen it.</p>
+        <p id="backupReport" role="status" class="muted"></p>
+      </div>
+      <div class="panel settings">
+        <h2>Data storage</h2>
+        <label>Power unit<select id="powerUnit"><option value="kw">kW</option><option value="bhp">BHP</option></select></label>
+        <p id="storageUsage" role="status">Loading saved run data…</p>
+        <progress id="storageMeter" max="100" value="0" style="width:100%;height:12px;accent-color:#73e29e"></progress>
+        <p id="storageBreakdown" class="muted"></p>
+        <label>Storage reminder (MiB)<input id="storageMax" type="number" min="32" max="100000" step="1" value="512"></label>
+        <p class="muted">All weeks stay in your local database. The storage limit is a reminder only. Export a full backup before removing any runs.</p>
+        <button id="storageSave">Save reminder</button>
+        <button id="storageRefresh">Refresh usage</button>
+        <p id="storageReport" role="status" class="muted"></p>
+      </div>
+    </section>
+  </main>
+  <script src="week.js"></script><script src="race-context.js"></script><script src="feed-schema.js"></script>
+  <script src="timing-engine.js"></script>
+  <script src="retention.js"></script>
+  <script src="hud1250-core.js"></script>
+  <script src="hud-extra.js"></script>
+  <script src="visual-hud.js"></script>
+  <script src="integrity.js"></script>
+  <script src="highway-core.js"></script>
+  <script src="run-db.js"></script>
+  <script src="racing-line.js"></script><script src="backup.js"></script>
+  <script src="dashboard.js"></script>
+  <script src="database-share.js"></script>
+</body>
+</html>

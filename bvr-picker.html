@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Choose a run · Bayview Racers</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:24px;color:#f4f9ff;background:#0a121b;font:15px/1.5 system-ui,sans-serif;color-scheme:dark}
+header,footer,.entry{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{color:#51f6ff;font:italic 900 17px Arial;letter-spacing:-.4px}
+small{display:block;color:#a6bbc9;font:12px/1.6 monospace}
+h1{font-size:23px;margin:24px 0 2px}
+p{color:#b4c6d6;font-size:13px}
+button{color:inherit;background:#132232;border:1px solid #344858;border-radius:8px;cursor:pointer;padding:9px 14px;font:bold 14px Arial}
+button:hover,button:focus-visible{border-color:#51f6ff}
+.entry{width:100%;margin-bottom:8px;padding:14px;text-align:left}
+.entry strong{font:700 19px monospace}
+.entry span:last-child{text-align:right}
+.entry.selected{background:#12333d;border-color:#51f6ff}
+.entry small{margin-top:5px}
+footer{position:sticky;bottom:0;background:#0a121b;border-top:1px solid #293847;padding:16px 0}
+#compare{background:#51f6ff;color:#06181d;padding:13px}
+button:disabled{opacity:.5;cursor:default}
+#state{color:#51f6ff}
+</style>
+<header>BAYVIEW RACERS <small>LOCAL GARAGE</small></header>
+<h1 id="car"></h1>
+<div id="course"></div>
+<p>Compare one run in your bvracers.xyz tab. It receives the time, sampled route, speed and pedals, plus Canyon sector times or Highway nitrous use. This run is not uploaded.</p>
+<p role="status" id="state">Checking your garage…</p>
+<main id="entries"></main>
+<footer><button id="cancel">Cancel</button><button id="compare" disabled>Compare selected</button></footer>
+<script src="hud1250-core.js"></script>
+<script src="route-classify.js"></script>
+<script src="timing-engine.js"></script>
+<script src="highway-core.js"></script><script src="week.js"></script><script src="race-context.js"></script><script src="run-db.js"></script>
+<script src="share-demo.js"></script>
+<script src="bvr-picker.js"></script>
+</html>

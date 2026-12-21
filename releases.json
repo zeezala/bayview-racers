@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "active": {
+    "competition": "season-1",
+    "timing": 1,
+    "telemetry": 1,
+    "api": 1
+  },
+  "builds": {
+    "0.13.0.0": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.1": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.2": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.3": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.4": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.5": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.6": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.7": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.8": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.9": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.10": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.11": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.12": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.13": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "0.13.0.14": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    },
+    "1.0.1": {
+      "competition": "season-1",
+      "timing": 1,
+      "telemetry": 1,
+      "api": 1
+    }
+  },
+  "uploadBuilds": [
+    "0.13.0.11",
+    "0.13.0.12",
+    "0.13.0.13",
+    "0.13.0.14",
+    "1.0.1"
+  ],
+  "referenceBuilds": [
+    "0.13.0.12",
+    "0.13.0.13",
+    "0.13.0.14",
+    "1.0.1"
+  ]
+}

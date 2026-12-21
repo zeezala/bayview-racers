@@ -1,0 +1,39 @@
+:root{color-scheme:dark;font:14px/1.5 system-ui,sans-serif;background:#0e141e;color:#edf2fa;--line:#2d3b4e;--muted:#a9b8cb}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0}
+header,.heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+header{background:#121b28;border-bottom:1px solid var(--line);padding:17px max(5vw,calc((100vw - 1060px)/2))}
+.brand{font-size:18px;font-weight:850;font-style:italic;letter-spacing:-.4px}
+.brand span{color:#ffda65}
+a{color:#b4d2ff;text-decoration:none}
+a:hover{text-decoration:underline}
+main{width:min(1060px,90%);margin:32px auto 60px}
+.heading{margin-bottom:20px}
+h1{font-size:clamp(24px,3vw,32px);letter-spacing:-.8px;margin:0}
+h2{font-size:18px;letter-spacing:-.3px;margin:0 0 12px}
+.profile{display:flex;gap:12px;align-items:center;color:var(--muted)}
+.profile strong{background:#172333;border:1px solid var(--line);color:#bfccdd;padding:5px 12px;border-radius:20px}
+.profile strong.linked{color:#79e3bc;border-color:#345d56;background:#12302b}
+#status{color:#79e3bc}
+#status:not(:empty){margin-bottom:14px}
+#status.error{color:#ff9797}
+#settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.panel{padding:22px;border-radius:14px;border:1px solid var(--line);background:#161f2c;min-width:0}
+#ddShareSettings{grid-column:1/-1}
+hr{margin:20px 0 16px;border:0;border-top:1px solid var(--line)}
+p{color:var(--muted);margin:10px 0 14px;overflow-wrap:anywhere}
+.muted{font-size:13px}
+p:empty{display:none}
+button,input,select{font:inherit;color:inherit;background:#223044;border:1px solid #3c516a;border-radius:7px;padding:8px 11px;max-width:100%}
+button{cursor:pointer;font-weight:600;margin:3px 4px 3px 0}
+button:hover{background:#2b405b}
+button:disabled{opacity:.5;cursor:default}
+#backup{background:#ffda65;color:#251f10;border-color:transparent}
+#backup:hover{background:#ffe287}
+input:not([type=checkbox]),select{display:block;width:100%;margin-top:5px}
+input[type=checkbox]{accent-color:#94baff}
+label{display:block;margin:13px 0;color:#dce5f2}
+input::file-selector-button{border:0;border-radius:4px;padding:5px 10px;margin-right:10px;background:#354b67;color:#eef6ff;cursor:pointer}
+:focus-visible{outline:2px solid #9dc3ff;outline-offset:3px}
+@media(max-width:850px){#settings{grid-template-columns:1fr}main{margin-top:20px}.panel{padding:16px}}

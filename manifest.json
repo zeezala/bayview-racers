@@ -1,0 +1,120 @@
+{
+  "manifest_version": 3,
+  "name": "Bayview Racers",
+  "version": "1.0.1",
+  "description": "Live race timing, a customizable HUD, local telemetry and optional time sharing with run analysis on Bayview Racers.",
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://nfsu2.xyz/*"
+      ],
+      "js": [
+        "lifecycle.js",
+        "join-input.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://nfsu2.xyz/*"
+      ],
+      "js": [
+        "feed-schema.js",
+        "week.js",
+        "race-context.js",
+        "speed-units.js",
+        "timing-engine.js",
+        "mini-analysis.js",
+        "crash-analysis.js",
+        "shared-analysis.js",
+        "launch-analysis.js",
+        "launch-view.js",
+        "hud-grid.js",
+        "popup-layout.js",
+        "run-analysis-view.js",
+        "post-run.js",
+        "gear-assist.js",
+        "hud1250-core.js",
+        "hud-extra.js",
+        "visual-hud.js",
+        "backup.js",
+        "hud-presets.js",
+        "diagnostics.js",
+        "race-start-dom.js",
+        "route-classify.js",
+        "highway-core.js",
+        "highway-dom.js",
+        "online-rival.js",
+        "highway-race.js",
+        "hud-performance.js",
+        "racing-line.js",
+        "racing-line-paint.js",
+        "brake-bar.js",
+        "racing-line-view.js",
+        "recorder.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://bvracers.xyz/*"
+      ],
+      "js": [
+        "bvr-bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": [
+    "storage",
+    "unlimitedStorage"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    },
+    "default_title": "Open Bayview Racers Database"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "hud-editor.html",
+        "hud-editor.css",
+        "hud-editor.js",
+        "hud-options.js",
+        "hud-tutorial-analysis.html",
+        "hud-tutorial-data.js",
+        "hud-tutorial-post.js",
+        "hud-tutorial-launch.js",
+        "timing-engine.js",
+        "mini-analysis.js",
+        "crash-analysis.js",
+        "shared-analysis.js",
+        "launch-analysis.js",
+        "visual-hud.js",
+        "hud1250-core.js",
+        "hud-extra.js"
+      ],
+      "matches": [
+        "https://nfsu2.xyz/*"
+      ]
+    }
+  ],
+  "options_ui": {
+    "page": "database.html",
+    "open_in_tab": true
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjOdz0kiaA8ggZbpP++6udGoq5utKze9tG1CK1rxhzGGS69rE55kOVxO7Y46VMXCqAk7ycEyn2yrPpxk/5UuWt/kJD6qjuL/xyAJ1/gU6XC/Rasng1tUT6NNMl1vQ3QryIQhKN/yigOsJFwD1FB8jEgTk7tdWeZmfI8FklgJ3iE8PLW7aToMSwwILwSO9hnvCjch9HfZgIMdsz0nT7OH6YrWM7KCmkLK9yJMVDLaz73fsO3oPpPA4GCZ23YUwaFrjfsoPXsPPhd8pd2x+zHpq6pNqtJaPyWiaRO3k97VFnn8/RFZYb8VOrlwHsUViAqmT4VFAP5x0amOqdNJ4t9/x1wIDAQAB"
+}

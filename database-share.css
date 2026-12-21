@@ -1,0 +1,34 @@
+#shareBestTimes {
+  color: #b7d5ff;
+  background: #17283e;
+  border-color: #35547a;
+  gap: 7px;
+}
+#shareBestTimes:hover { background: #203954; }
+#shareBestTimes[disabled] { opacity: .6; cursor: wait; }
+#ddBestTimes { width: min(515px, 94vw); overflow-wrap: anywhere; }
+#ddBestTimes .over { margin-top: 0; }
+#ddBestTimes h2 { margin-bottom: 12px; }
+#ddBestTimes p { color: var(--soft); }
+.dd-best-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.dd-best-row small { display: block; color: var(--soft); }
+.dd-best-row b { color: var(--violet); font: 600 18px var(--display); }
+@media (max-width: 480px) {
+  #ddBestTimes { padding: 16px; }
+  .dd-best-row { font-size: 13px; }
+}
+.upload-strip{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;color:#adbed2;margin:-4px 0 16px;font-size:13px}
+.upload-strip b{color:#e1ebff}
+.upload-strip button{color:#b4d2ff;background:#17283b;border:1px solid #354e69;border-radius:6px;padding:5px 10px;font-size:12px}
+.upload-strip button:hover,.upload-strip button[aria-pressed=true]{color:#fff;background:#294361}
+.resultrow .upload-mark{display:block;width:fit-content;font:650 10px/1.35 system-ui;letter-spacing:0;margin-top:3px;color:#a6caff}
+.resultrow .upload-mark.best{color:#69e8bb}
+.resultrow .upload-mark.private{color:#cab5f9}
+.resultfoot[hidden]{display:none}
