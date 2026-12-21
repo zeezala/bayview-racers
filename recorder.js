@@ -315,7 +315,26 @@ function updateDriver(board){
  pairing={link:captureLink};
  if(ld||pairingNotified||highway?.active())pairingChanged();
 }
-life.get('bvrSeason1Board').then(s=>{if(!pairingNotified)updateDriver(s.bvrSeason1Board)}).catch(life.report);
+// A long CLOCK_SKEW delay can outlive the background worker. While the
+// game is open, wake it once if the pending entry still exists. The worker
+// checks storage, the signed run and Website before any transfer.
+let clockWake,queueNotified=false;
+function armClockWake(queue){
+ if(clockWake!==undefined){life.cancelTimeout(clockWake);clockWake=undefined}
+ const job=Array.isArray(queue)&&queue.find(q=>q?.waitForFinish&&q.expires>Date.now()&&q.due<q.expires);
+ if(!job||!Number.isSafeInteger(job.due))return;
+ const wake=()=>{
+  const remaining=job.due-Date.now();
+  if(remaining>0){clockWake=life.timeout(wake,remaining+500);return}
+  clockWake=undefined;
+  life.send({type:'dd-auto-retry-wake'}).catch(life.report);
+ };
+ clockWake=life.timeout(wake,Math.max(0,job.due-Date.now())+500);
+}
+life.get(['bvrSeason1Board','bvrSeason1BoardAutoRetryV1']).then(s=>{
+ if(!pairingNotified)updateDriver(s.bvrSeason1Board);
+ if(!queueNotified)armClockWake(s.bvrSeason1BoardAutoRetryV1);
+}).catch(life.report);
 life.storageOn((changes,area)=>{
  if(area==='local'&&changes.bvrSeason1Board){
   pairingNotified=true;
@@ -700,7 +719,7 @@ function domFrame(m,now){const g=domGate;if(!g||!ld||mode==='running'||mode==='a
  if(joinIntent?.source==='Canyon panel'){
   if(!g.lobby)g.rememberLobby(m,canyonGrid(m));
   const reason=g.interruptionReason(m,domSnapshot,now);
-  if(reason||g.interruption){
+  if(reason||g.interruption||g.lobby?.redraw){
    const change=g.lobbyFrame(m,domSnapshot,now,canyonGrid(m),reason);
    if(change==='suspended'){event('dom-race-suspended',{reason},now);updateReady();}
    else handlePanelChange(change,domSnapshot,now);
@@ -899,10 +918,14 @@ async function applyRestoredHUD(){if(!restorePending||restoreLoading||!ld||mode=
 life.storageOn((changes,area)=>{if(area==='local'&&changes.ddSettingsRevision){restorePending=true;applyRestoredHUD();}});life.interval(applyRestoredHUD,500);
 life.storageOn((changes,area)=>{
  if(area!=='local')return;
+ if(changes.bvrSeason1BoardAutoRetryV1){
+  queueNotified=true;
+  armClockWake(changes.bvrSeason1BoardAutoRetryV1.newValue);
+ }
  const retry=changes.bvrSeason1BoardAutoStatusV1?.newValue;
  if(retry){
-  const {attempt,state,reason}=retry;
-  event('auto-share-retry',{attempt,state,reason});
+  const {attempt,state,reason,clockSkewMs,clockUncertaintyMs,retryAfterMs}=retry;
+  event('auto-share-retry',{attempt,state,reason,clockSkewMs,clockUncertaintyMs,retryAfterMs});
   globalThis.DDPostRun?.retryStatus?.(retry);
  }
  if(!changes.ddRunRevision)return;

@@ -175,6 +175,17 @@ def hud(page):
     expect(panel).not_to_be_visible()
     expect(now).not_to_be_visible()
     assert page.evaluate("shareCalls") == sent + [{"type":"dd-share-best","runId":"best-1"}] * 2
+    page.evaluate("finish('skew',{shared:false,dev:true,automatic:true,autoFailed:true,retrying:true,error:'CLOCK_SKEW'})")
+    expect(page.locator('#shareTitle')).to_have_text('Auto-share pending')
+    expect(panel).to_contain_text('server clock')
+    expect(now).not_to_be_visible()
+    expect(page.locator('#shareLater')).to_have_text('Close')
+    page.evaluate("DDPostRun.retryStatus({runId:'skew',state:'shared'})")
+    expect(panel).not_to_be_visible()
+    page.evaluate("finish('skew-failed',{shared:false,dev:true,automatic:true,autoFailed:true,error:'CLOCK_SKEW'})")
+    expect(panel).to_contain_text('Check your clock')
+    expect(now).to_have_text('Retry')
+    page.locator('#shareLater').click()
     page.evaluate("finish('new',{shared:false})")
     expect(panel).to_be_visible()
     page.evaluate("DDPostRun.active(true)")
@@ -202,6 +213,7 @@ def garage(page):
     expect(launch).to_be_visible()
     assert page.evaluate('shareCalls') == []
     for failure, message in [('NOT_PAIRED','Connect your profile'), ('OFFLINE','Could not reach'),
+                             ('CLOCK_SKEW','Check your clock'),
                              ('UPLOADS_PAUSED','Uploads are paused'), ('BLOCKED','unavailable for this profile')]:
         page.evaluate('failure => { window.failure = failure }',failure)
         launch.click()

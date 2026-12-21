@@ -4,10 +4,18 @@ function install({life,rivals,advanceGridLock,latest,info,compact,blocked,driver
  const H=DDHighway;let gate=new DDRaceDOM.Gate(),snapshot=null,active=null,lastPanelAt=0,lastPanelSeconds=null,ref=null,request=0,pending=null,finished=null,ready=false,shortcut='F',noPopup=false;
  const host=document.createElement('div');host.id='bvr-highway-status';host.style.cssText='position:fixed;left:50%;top:80px;transform:translateX(-50%);z-index:2147483646;display:none;pointer-events:none';life.own(host);const sh=host.attachShadow({mode:'closed'});sh.innerHTML='<style>section{pointer-events:auto;background:#151d28f5;border:1px solid #556b80;border-top:2px solid #68df9c;border-radius:12px;padding:14px 18px;font:600 14px system-ui;color:#e5e9ef;min-width:220px;box-shadow:0 6px 25px #0008}small{display:block;color:#9eb4cc;letter-spacing:1px;font-size:10px}strong{display:block;font:800 30px monospace;margin:7px 0}button{background:#28374a;color:#fff;border:1px solid #425671;border-radius:7px;padding:7px 10px;cursor:pointer}span{font-size:12px;color:#a6b6c8}</style><section><small id="tag"></small><strong id="time"></strong><span id="label"></span><div><button id="open" hidden>Open in Database</button></div></section>';const q=id=>sh.getElementById(id);life.mountOverlay(host);const place=DDPopup.bind(host,q('tag'),'race');
  function fmt(t){if(!Number.isFinite(t))return 'No Time Recorded';const n=Math.round(t*100);return `${String(Math.floor(n/6000)).padStart(2,'0')}:${String(Math.floor(n/100)%60).padStart(2,'0')}.${String(n%100).padStart(2,'0')}`;}
- function paint(tag,t,label,show=true){host.style.display=show?'block':'none';q('tag').textContent=tag;q('time').hidden=tag==='HIGHWAY · JOINING';q('time').textContent=q('time').hidden?'':fmt(t);q('label').textContent=label;q('open').hidden=tag!=='HIGHWAY COMPLETE';place();}
+ function paint(tag,t,label,show=true){host.style.display=show?'block':'none';q('tag').textContent=tag;q('time').textContent=fmt(t);q('label').textContent=label;q('open').hidden=tag!=='HIGHWAY COMPLETE';place();}
  function hide(){rivals?.hide('highway');host.style.display='none';ready=false;globalThis.__ddHighwayBusy=false;}
  function reset(reason){attempt++;join=null;fallback.veto(performance.now());onSectors?.(null);onDelta?.(false,null);request++;ref=null;if(active||ready)notify?.('highway-reset',{reason});active=null;pending=null;ready=false;gate=new DDRaceDOM.Gate();gate.baseline(snapshot);hide();}
- async function getRef(car){let token=++request;ref=null;try{const r=await life.send({type:'dd-highway-reference',car});if(token===request)ref=r?.reference||null;}catch(e){life.report(e);}}
+ let readyDirty=false;
+ async function getRef(car){
+  const token=++request;
+  ref=null;readyDirty=true;
+  try{
+   const r=await life.send({type:'dd-highway-reference',car});
+   if(token===request){ref=r?.reference||null;readyDirty=true;}
+  }catch(e){life.report(e);}
+ }
  const fallback=new DDRaceDOM.FallbackGuard(),guard=new DDRaceDOM.RunGuard();
  let join=null,health=null,stop=null,attempt=0;
  function status(){return {health,source:active?.source,phase:gate.phase,checkpoints:active?.checkpoints,fallbackAllowed:fallback.allows(gate)};}
@@ -22,6 +30,7 @@ function install({life,rivals,advanceGridLock,latest,info,compact,blocked,driver
   notify?.('highway-join-input',{source});
  }
  function lobby(m){
+  if(ready)rivals?.hide('highway');
   gate.rememberLobby(m,'highway');
   attempt++;ready=true;finished=null;rivals?.clear();globalThis.DDPostRun?.releaseGuest?.();
   globalThis.__ddHighwayBusy=true;globalThis.__ddHighwayLast=false;
@@ -126,15 +135,19 @@ function install({life,rivals,advanceGridLock,latest,info,compact,blocked,driver
     if(!join.lockReported&&ready){hide();request++;ref=null;}
    }
    if(!ready)return;
-   const joining=gate.phase==='waiting';
-   if(!joining)rivals?.ready(m.carModel,'highway',false,online=>{
+   // lobby() confirms entry. The panel countdown unlocks reference selection,
+   // never the clock: GO still requires gate.frame or the guarded grid release.
+   rivals?.ready(m.carModel,'highway',false,online=>{
     if(!ready||active)return;
     if(!online){getRef(m.carModel);return}
-    request++;ref={carModel:m.carModel,online,bestId:online.id,id:online.id,duration:online.duration,
+    request++;readyDirty=true;ref={carModel:m.carModel,online,bestId:online.id,id:online.id,duration:online.duration,
      path:H.referencePath(online),custom:true};
    });
-   paint(joining?'HIGHWAY · JOINING':'READY FOR HIGHWAY',joining?null:ref?.duration,
-     joining?'Waiting for Get ready':ref?'Reference · '+(ref.online?.title||(ref.custom?'Custom Lap':'Best Lap')):'Reference · No Time Recorded');
+   if(readyDirty||host.style.display==='none'){
+    paint('READY FOR HIGHWAY',ref?.duration,
+      ref?'Reference · '+(ref.online?.title||(ref.custom?'Custom Lap':'Best Lap')):'Reference · No Time Recorded');
+    readyDirty=false;
+   }
    evidence=evidence||gate.frame(m,now,4000);
    if(!evidence)return;
    if(m.state?.finished===true||Math.hypot(m.pos[0]-H.center[0],m.pos[1]-H.center[1])>85){reset('invalid grid');return;}

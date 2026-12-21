@@ -1,4 +1,4 @@
-# Bayview Racers 1.0.2
+# Bayview Racers 1.0.3
 
 Chrome extension for [nfsu2.xyz](https://nfsu2.xyz/) with live timing, a customizable HUD and local race history.
 

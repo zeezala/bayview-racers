@@ -60,6 +60,13 @@ const DDShareDemo = (() => {
 
   const uploadPaused = code => code==='UPLOADS_PAUSED' || code==='PUBLIC_CONSENT_REQUIRED';
 
+  // DD-243. A positive offset means the device is ahead of Website. This
+  // sample is diagnostic only. Never change a finish timestamp or race week.
+  const validTime=ms=>Number.isSafeInteger(ms)&&ms>0&&ms<8640000000000000;
+  function clockError(wait){
+    return Object.assign(Error('CLOCK_SKEW'),{reason:'CLOCK_SKEW',transient:true,retryAfter:wait});
+  }
+
   async function boardRequest(method, payload, value, resource='results', checkDriver=false, timeout=10000) {
     if(value.ownerConflict && method!=='GET')throw Error('Profile changed.');
     const headers = {'X-Demo-Player': 'local'};
@@ -82,6 +89,9 @@ const DDShareDemo = (() => {
       path += '/' + payload.id;
       headers['X-Run-Id'] = payload.runId;
     }
+    const sampleClock=value.profile?.dev&&method==='GET'&&resource==='results';
+    const sentAt=sampleClock?Date.now():0;
+    const start=sampleClock?performance.now():0;
     let response;
     try{response=await fetch(path, options)}
     catch(e){
@@ -89,6 +99,24 @@ const DDShareDemo = (() => {
         e=Object.assign(Error('Leaderboard unavailable'),{transient:true,reason:e.name==='TypeError'?'NETWORK':'TIMEOUT'});
       }
       throw e;
+    }
+    if(sampleClock&&response.ok){
+      const header=response.headers?.get?.('X-BVR-Server-Now-Ms');
+      const serverNowMs=Number(header);
+      if(/^\d+$/.test(header)&&validTime(serverNowMs)){
+        const halfTrip=(performance.now()-start)/2;
+        value.clock={serverNowMs,clockSkewMs:Math.round(sentAt+halfTrip-serverNowMs),
+          clockUncertaintyMs:Math.ceil(halfTrip)};
+      }
+    }
+    // Ordinary validation errors must not generate more attempts. Only a
+    // specific, consistent refusal for this finish can defer an upload.
+    if(response.status===400&&method==='POST'&&value.profile?.dev&&
+       (resource==='results'||resource==='private')&&validTime(payload?.finishedAt)){
+      const failure=await response.json().catch(()=>null);
+      if(failure?.code==='CLOCK_SKEW'&&validTime(failure.serverNowMs)&&
+         failure.retryAfterMs>0&&failure.retryAfterMs===payload.finishedAt-failure.serverNowMs)
+        throw clockError(failure.retryAfterMs);
     }
     if (response.status===503) {
       const failure=await response.json().catch(()=>null);
@@ -183,7 +211,7 @@ const DDShareDemo = (() => {
   // Called in the same queue as pairing and save. A complete history replaces
   // stale entries, including results that are no longer public.
   const validOwner=id=>Number.isSafeInteger(id)&&id>0;
-  async function historyFor(value,checkDriver=false,timeout=10000) {
+  async function historyFor(value,{checkDriver=false,timeout=10000,report}={}){
     const {results,owner}=await boardRequest('GET',null,value,'results',checkDriver,timeout);
     if(!Array.isArray(results))throw Error('Missing receipts');
     if(value.profile?.dev && value.profile.link){
@@ -206,6 +234,10 @@ const DDShareDemo = (() => {
           await chrome.storage.local.set({[conflictKey]:null});
           value.ownerConflict=false;
         }
+      }
+      if(value.clock&&report){
+        const {clockSkewMs,clockUncertaintyMs}=value.clock;
+        Object.assign(report,{clockSkewMs,clockUncertaintyMs});
       }
       const times={}, rejected=new Set(), privateRuns=new Set();
       for(const row of results){
@@ -231,7 +263,7 @@ const DDShareDemo = (() => {
   // server must never prevent a disconnect or transfer the old garage.
   async function identifyBeforeDisconnect(value){
     if(value.profile?.dev && value.profile.link && value.profile.owner===undefined){
-      try{await historyFor(value,false,1500)}catch{}
+      try{await historyFor(value,{timeout:1500})}catch{}
     }
   }
 
@@ -619,18 +651,33 @@ const DDShareDemo = (() => {
     return uploadPaused(e?.message)?e.message:e?.message==='DRIVER_BLOCKED'?'BLOCKED':
       e?.message==='Profile changed.'?'PROFILE_CHANGED':e?.reason||'UNCONFIRMED';
   }
-  async function enqueue(item,value,error,stage){
+  function defer(job,error,report){
+    if(!error.transient||job.attempt>=delays.length)return false;
+    const wait=Math.max(delays[job.attempt],error.retryAfter||0);
+    job.due=Date.now()+wait;
+    if(job.due>=job.expires)return false;
+    if(error.reason==='CLOCK_SKEW'){
+      // Website explicitly refused this POST. A receipt found before the
+      // next attempt belongs to a separate successful recovery.
+      job.stage='clock';
+      job.waitForFinish=true;
+    }
+    report.retryAfterMs=wait;
+    return true;
+  }
+  async function enqueue(item,value,error,stage,report){
     if(!value.profile?.dev||!item.link||!item.automatic||!error.transient)return false;
     const queue=await readQueue(), now=Date.now();
     const job={link:item.link,owner:value.profile.owner,runId:item.runId,slot:slot(item),
       timeMs:item.timeMs,reference:value.profile.shareRecords===true,stage,
-      attempt:0,due:now+Math.max(delays[0],error.retryAfter||0),expires:now+86400000};
+      attempt:0,expires:now+86400000};
+    if(!defer(job,error,report))return false;
     const rest=queue.filter(q=>q.link===job.link&&q.slot!==job.slot);
     await writeQueue([...rest,job]);
     return true;
   }
 
-  async function retryResult(job){
+  async function retryResult(job,status){
     const value=await state(), profile=value.profile;
     if(!profile?.dev||profile.link!==job.link||!value.automatic||value.ownerConflict||
        (job.owner!==undefined&&job.owner!==profile.owner))return 'cancelled';
@@ -639,14 +686,16 @@ const DDShareDemo = (() => {
     const run=await DDDB.get(job.runId), current=run&&candidate(run);
     if(!current||slot(current)!==job.slot||current.timeMs!==job.timeMs||
        !eligible(current,value)?.automatic||await DDIntegrity.verify(run)!=='matched')return 'cancelled';
-    const receipts=await historyFor(value,true);
+    const receipts=await historyFor(value,{checkDriver:true,report:status});
     const known=receipts.find(r=>r.runId===job.runId);
     if(known){
       if(!known.active||known.private||known.rejected||known.timeMs!==current.timeMs||
+         (known.finishedAt!==undefined&&known.finishedAt!==run.finishedAt)||
          slot({...known,weekId:receiptWeek(known)})!==job.slot)return 'cancelled';
       // A POST may have reached Website even though its reply timed out.
       // Complete only the missing optional reference, never POST the time twice.
-      if(job.stage==='upload'&&job.reference&&profile.shareRecords&&known.hasTrace===true&&
+      // The history query returns SQLite EXISTS (0/1), newer responses may use booleans.
+      if(job.stage==='upload'&&job.reference&&profile.shareRecords&&(known.hasTrace===true||known.hasTrace===1)&&
          !known.hasReference&&Number.isSafeInteger(known.id)&&referenceSupported(value,run)){
         try{await sendReference(value,current,run,known.id)}catch{return 'reference-failed'}
       }
@@ -655,7 +704,13 @@ const DDShareDemo = (() => {
     if(current.timeMs>=confirmedMs(value,current))return 'superseded';
     const best=await uploadCandidate(value,current,run);
     if(!best?.automatic)return 'superseded';
+    // The local clock may jump forward. Only defer again for a
+    // previously confirmed CLOCK_SKEW, and only after checking receipts.
+    if(job.stage==='clock'&&value.clock?.serverNowMs<run.finishedAt)
+      throw clockError(run.finishedAt-value.clock.serverNowMs);
     if(!job.reference)value.profile={...value.profile,shareRecords:false};
+    // retryNext owns removal. Avoid a second queue write before the reference completes.
+    value.queued=null;
     job.stage='upload';
     const result=await post(best,value,run);
     return result?.referenceFailed?'reference-failed':'shared';
@@ -666,15 +721,12 @@ const DDShareDemo = (() => {
     if(!job||job.due>Date.now()){schedule(queue);return}
     queue.shift();
     const status={runId:job.runId,attempt:job.attempt+1};
-    try{status.state=await retryResult(job)}
+    try{status.state=await retryResult(job,status)}
     catch(e){
       status.reason=failureCode(e);
       status.state='failed';
       job.attempt++;
-      if(e.transient&&job.attempt<delays.length){
-        job.due=Date.now()+Math.max(delays[job.attempt],e.retryAfter||0);
-        if(job.due<job.expires){queue.push(job);status.state='retrying'}
-      }
+      if(defer(job,e,status)){queue.push(job);status.state='retrying'}
     }
     await writeQueue(queue,status);
   }
@@ -692,7 +744,7 @@ const DDShareDemo = (() => {
       // Even the first finish of a new week can be affected by a decision
       // about last week's All time best. This is a read, not upload consent.
       const started=performance.now();
-      try { await historyFor(value,true); }
+      try { await historyFor(value,{checkDriver:true,report}); }
       catch(e) { unavailable=e;report.reason=failureCode(e); }
       report.historyMs=Math.round(performance.now()-started);
       if(value.rejected.has(run.id) || current.timeMs>=confirmedMs(value,current)){report.state='not-faster-or-rejected';return null;}
@@ -733,10 +785,10 @@ const DDShareDemo = (() => {
       } catch (e) {
         best.autoFailed = true;
         report.state='failed';report.reason=failureCode(e);
-        if(await enqueue(best,value,e,unavailable?'history':'upload').catch(()=>false)){
+        if(await enqueue(best,value,e,unavailable?'history':'upload',report).catch(()=>false)){
           best.retrying=true;report.state='retrying';
         }
-        if(uploadPaused(e.message))best.error=e.message;
+        if(uploadPaused(e.message)||e.reason==='CLOCK_SKEW')best.error=e.message;
       }
     }else if(report.state==='checking')report.state='manual';
     return best;
@@ -747,14 +799,14 @@ const DDShareDemo = (() => {
   async function shareAvailable(value) {
     const link=value.profile?.link;
     if(!value.board || !value.profile?.dev || !link)return {ok:false,error:'NOT_PAIRED'};
-    const failure=e=>e.message==='NOT_PAIRED' || uploadPaused(e.message) ? e.message :
+    const failure=e=>e.message==='NOT_PAIRED' || e.reason==='CLOCK_SKEW' || uploadPaused(e.message) ? e.message :
       e.message==='DRIVER_BLOCKED' ? 'BLOCKED' : 'OFFLINE';
     let items, revision=value.revision, currentBests;
     try {
       const results=await serial(async()=>{
         const active=await state();
         if(active.profile?.link!==link)throw Error('NOT_PAIRED');
-        return historyFor(value,true);
+        return historyFor(value,{checkDriver:true});
       });
       const known=new Set(results.map(r=>r.runId));
       items=(await bests(value)).filter(item=>!known.has(item.runId) && item.timeMs<confirmedMs(value,item));
@@ -786,6 +838,7 @@ const DDShareDemo = (() => {
         });
       } catch(e) {
         failed++;
+        if(e.reason==='CLOCK_SKEW')error=failure(e);
         if(['NOT_PAIRED','DRIVER_BLOCKED'].includes(e.message) || uploadPaused(e.message) ||
             e.name==='TimeoutError' || e.name==='TypeError'){
           error=failure(e);

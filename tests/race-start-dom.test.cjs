@@ -97,6 +97,38 @@ for(const timer of [false,true]){
  assert.equal(g.observe(live(0),9300),'live');assert.equal(g.frame(queued,9350).goAt,9300);
 }
 console.log('PASS: queue panel redraw and recovery after simultaneous feed and panel gap');
+
+// DD-247. The game reports raceHidden while its Ready label is still visible.
+// Exercise the same ordering as the panel watcher and recorder.domFrame.
+function redrawStart({gap=100,before={},during={},after={},grid='downhill',clock=1,late=false}={}){
+ const gate=seq(),base={...queued,hud:{raceHidden:true}};
+ gate.rememberLobby(base,'downhill');
+ const tick=(m,s,t,place='downhill')=>{
+  const reason=gate.interruptionReason(m,s,t);
+  if(reason||gate.interruption||gate.lobby?.redraw)gate.lobbyFrame(m,s,t,place,reason);
+ };
+ tick({...base,...before},ready,20990);
+ gate.observe(null,21000);
+ tick({...base,...during},null,21002,grid);
+ assert.equal(gate.frame(base,21003),null);
+ gate.observe(live(clock),21000+gap);
+ const m={...base,...after},now=21000+gap+(late?501:2);
+ tick(m,live(clock),now);
+ const result=gate.frame(m,now);
+ assert.equal(gate.frame(m,now+1),null);
+ return result;
+}
+for(const gap of [10,100,349,350])assert.equal(redrawStart({gap}).goAt,21000+gap-100);
+for(const scenario of [
+ {gap:351},{gap:900},{clock:6},{late:true},{grid:null},{grid:'uphill'},
+ {before:{hud:{raceHidden:false}}},{before:{mode:{}}},{during:{car:false}},
+ ...['menu','paused','photo','drone','skate','hudHidden','autopilot','replay','finished']
+  .map(flag=>({during:{state:{world:true,[flag]:true}}})),
+ ...[{events:{resets:1}},{mode:{canyon:{on:false}}},{track:4000},{speed:9},
+     {carModel:'MIATA'},{carKey:2},{state:{world:false}}]
+  .flatMap(patch=>[{during:patch},{after:patch}])
+])assert.equal(redrawStart(scenario),null,JSON.stringify(scenario));
+console.log('PASS: Canyon Ready redraw with pre-existing raceHidden, timing boundaries and false GO guards');
 // Hybrid detector must fail closed for an owned attempt, not permanently disable fallback.
 const {FallbackGuard}=require('../race-start-dom.js');
 let f=new FallbackGuard();g=new Gate();

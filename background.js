@@ -80,11 +80,17 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
    return true;
  }
  if(m?.type==='open-timing'){openPage('database.html').then(()=>reply({ok:true})).catch(e=>reply({error:String(e.message||e)}));return true;}
- if(!['dd-record-list','dd-record-read','dd-share-reference','dd-share-revoke-reference','dd-share-private','dd-share-analysis','dd-share-list','dd-share-available','dd-share-withdraw','dd-share-settings','dd-share-best','get-timing-data','dd-car-runs','dd-list','dd-save','dd-import','dd-assign','dd-select','dd-export','dd-detail','dd-delete','dd-post-analysis','dd-open-analysis','dd-storage','dd-confirm-estimate','dd-session-ref','dd-session-reset','dd-launch-history','dd-open-tools','dd-highway-save','dd-highway-reference','dd-racing-line','dd-highway-select'].includes(m?.type))return;
+ if(!['dd-auto-retry-wake','dd-record-list','dd-record-read','dd-share-reference','dd-share-revoke-reference','dd-share-private','dd-share-analysis','dd-share-list','dd-share-available','dd-share-withdraw','dd-share-settings','dd-share-best','get-timing-data','dd-car-runs','dd-list','dd-save','dd-import','dd-assign','dd-select','dd-export','dd-detail','dd-delete','dd-post-analysis','dd-open-analysis','dd-storage','dd-confirm-estimate','dd-session-ref','dd-session-reset','dd-launch-history','dd-open-tools','dd-highway-save','dd-highway-reference','dd-racing-line','dd-highway-select'].includes(m?.type))return;
  const dashboard=['dashboard.html','database.html'].some(p=>sender.url?.startsWith(chrome.runtime.getURL(p)));
  const game=sender.url?.startsWith('https://nfsu2.xyz/');const editor=sender.url===chrome.runtime.getURL('hud-editor.html')&&m.type==='dd-share-settings';
  if(!dashboard&&!game&&!editor)return;
  (async()=>{
+ if(m.type==='dd-auto-retry-wake'){
+   if(!game)throw Error('Game only');
+   // The tab can wake this worker, never choose a run or shorten its deadline.
+   await DDShareDemo.resumeRetries();
+   return {};
+ }
  if(m.type==='dd-record-list'||m.type==='dd-record-read'){
    if(!game)throw Error('Game only');
    return DDShareDemo.records(m);

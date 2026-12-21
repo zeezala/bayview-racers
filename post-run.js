@@ -146,7 +146,7 @@ shareCard.innerHTML=`<style>
 #shareActions button:disabled{opacity:.6;cursor:wait}
 #shareActions button:focus-visible{outline:2px solid #8ebeff}
 </style>
-<div class="shareLine"><strong>Share this run?</strong><span id="shareTime"></span></div>
+<div class="shareLine"><strong id="shareTitle">Share this run?</strong><span id="shareTime"></span></div>
 <div id="shareRace"></div>
 <div id="shareCar"></div>
 <div id="shareDetails"></div>
@@ -185,22 +185,29 @@ function placeShare(){
 function shareState(state,text,ms=LAUNCHER_TIMEOUT_MS){
  if(shareTimeout!==null)life.cancelTimeout(shareTimeout);
  shareCard.dataset.state=state;
+ $('shareTitle').textContent=state==='waiting'?'Auto-share pending':'Share this run?';
  $('shareMessage').textContent=text;
  $('shareTelemetry').hidden=!shareOffer?.dev||!['offer','error'].includes(state);
  $('shareActions').hidden=state==='done';
- $('shareNow').hidden=state==='consent';
- $('shareLater').textContent=state==='consent'?'Close':'Later';
+ const closeOnly=state==='consent'||state==='waiting';
+ $('shareNow').hidden=closeOnly;
+ $('shareLater').textContent=closeOnly?'Close':'Later';
  $('shareNow').disabled=$('shareLater').disabled=state==='pending';
  $('shareNow').textContent=state==='pending'?'Sharing…':state==='error'?'Retry':'Share best time';
  shareTimeout=life.timeout(closeShare,ms);
  placeShare();
 }
 
-
-
-
-
-function shareFailed(code){
+function shareFailed(code,retrying=false){
+ if(code==='CLOCK_SKEW'){
+  if(retrying)shareState('waiting','Run saved locally. Auto-share will retry when the server clock reaches your finish time.');
+  else shareState('error','Run saved locally. The recorded race week has not started yet. Check your clock and try again later.');
+  return;
+ }
+ if(retrying){
+  shareState('error','Saved locally. Connection interrupted. Auto-share will retry.');
+  return;
+ }
  if(code==='PUBLIC_CONSENT_REQUIRED'){
   shareState('consent','Run saved locally. Select “Allow public sharing” in your profile on the Bayview Racers website, then use Database → Share best times.');
   return;
@@ -221,8 +228,7 @@ function offerShare(share,record){
  $('shareDetails').textContent=share.nickname+(share.link?' · Bayview Racers':share.board?' · Local leaderboard':'')+' · Auto timing · v'+share.captureVersion;
  shareCard.hidden=false;
 
- if(share.retrying)shareState('error','Saved locally. Connection interrupted. Auto-share will retry.');
- else if(share.autoFailed)shareFailed(share.error);
+ if(share.autoFailed||share.retrying)shareFailed(share.error,share.retrying);
  else shareState('offer',share.dev?'Publish this weekly best on bvracers.xyz? Includes your name, time, finish date and time, race week, BoP when known, '+(share.course==='highway'?'NOS usage':'sectors')+', position, speed and gas/brake.':share.link?'Share this time directly with your local Bayview Racers profile?':share.board?'Share this time on this PC at 127.0.0.1:8765 or choose Later.':'Local demo · Simulation only. Enable the leaderboard in Website connection.');
 }
 $('shareLater').onclick=closeShare;
@@ -370,7 +376,8 @@ function retryStatus({runId,state,reason}){
  if(runId!==shareOffer?.runId||!shareOffer?.retrying||shareCard.dataset.state==='pending')return;
  if(state==='shared'||state==='superseded'||state==='cancelled')closeShare();
  else if(state==='reference-failed')shareState('done','Time shared. Full reference unavailable.');
- else if(state==='failed')shareFailed(reason);
+ else if(state==='retrying')shareFailed(reason,true);
+ else if(state==='failed'){shareOffer.retrying=false;shareFailed(reason)}
 }
 globalThis.DDPostRun={present,confirmed,releaseGuest,pairingChanged,retryStatus,refreshUnits(){
   if(!current)return;

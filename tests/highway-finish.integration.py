@@ -162,11 +162,14 @@ def play(browser,automatic):
       // The exact waiting and Get ready layouts are reconstructed from the screenshots.
       await panel('Highway race\\n17 players\\nStarts in 17 s\\nGhost cars: Always\\n9');
       tick(1050);
-      if(!document.getElementById('bvr-highway-status').shadowRoot.querySelector('#time').hidden)throw Error('Joining timer');
+      const hud=document.getElementById('bvr-highway-status').shadowRoot;
+      if(hud.querySelector('#tag').textContent!=='READY FOR HIGHWAY'||!hud.querySelector('#time').getClientRects().length)
+        throw Error('Missing Highway Ready during confirmed wait');
       tick(18000);
       await panel('Highway race\\n23 players\\nGet ready\\nGhost cars: Always\\n9');
       tick(18100);
-      if(document.getElementById('bvr-highway-status').shadowRoot.querySelector('#time').hidden)throw Error('Ready missing');
+      if(!hud.querySelector('#time').getClientRects().length||historyDD.some(([k])=>k==='highway-go'))
+        throw Error('Ready missing or early GO');
       window.now=23000;
       await panel('Highway race 0:00.0');
       let last=0;

@@ -80,6 +80,7 @@ function parsePanel(text,info,highway){
  if(minutes===undefined)return {phase:'ready'};
  return {phase:'live',seconds:+minutes*60+ +seconds+Number('0.'+fraction),precision:10**(-fraction.length)};
 }
+const PANEL_GAP_MS=350;
 class Gate{
  constructor(){this.blocked=false;this.suspended=false;this.reset();}
  reset(){this.lobby=null;this.interruption=null;this.phase='idle';this.joinAt=null;this.waitAt=null;this.waitSeconds=null;this.readyAt=null;this.liveAt=null;this.liveSeconds=null;this.precision=null;this.missingAt=null;this.consumed=false;}
@@ -94,7 +95,7 @@ class Gate{
  // Panel redraws can briefly remove the element between Get ready and GO.
  // A longer gap is recoverable only while the feed confirms participation.
  pauseMissing(now){
-  if(!this.suspended&&this.missingAt!==null&&now-this.missingAt>350&&this.lobby?.participating&&
+  if(!this.suspended&&this.missingAt!==null&&now-this.missingAt>PANEL_GAP_MS&&this.lobby?.participating&&
      (this.phase==='waiting'||this.phase==='ready')){
    this.interruption='panel hidden';this.suspend();
   }
@@ -103,23 +104,37 @@ class Gate{
   if(!this.lobby||this.consumed)return null;
   const st=m.state||{},on=m.mode?.canyon?.on===true;
   if(on)this.lobby.participating=true;
+  // Canyon can report raceHidden even while Get ready is visible. Only a
+  // previously observed flag can coexist with a normal panel redraw at GO.
+  if(s?.phase==='ready'&&this.phase==='ready'&&!this.suspended)
+   this.lobby.hiddenReady=this.lobby.track===7007&&on&&m.hud?.raceHidden===true&&!st.hudHidden;
   if(st.menu||st.paused)return 'menu';
   if(st.photo||st.drone||st.skate)return 'camera';
   if(st.driving===false&&!st.countdown&&!st.cutscene)return 'driving paused';
-  if(!s&&(st.hudHidden||m.hud?.raceHidden||on&&(this.interruption||this.missingAt!==null&&now-this.missingAt>350)))return 'panel hidden';
+  if(!s&&(st.hudHidden||m.hud?.raceHidden||on&&(this.interruption||this.missingAt!==null&&now-this.missingAt>PANEL_GAP_MS)))return 'panel hidden';
   if(on&&m.car===false)return 'car unavailable';
   return null;
  }
  lobbyFrame(m,s,now,grid,reason){
   const entering=!this.interruption,st=m.state||{},b=this.lobby;
   const absent=m.car===false&&m.mode?.canyon?.on===true&&reason;
+  // Recheck the same lobby through the first live frame. This does not
+  // create a GO: observe() and frame() still require the near-zero clock.
+  const redraw=b?.hiddenReady&&entering&&!this.suspended&&m.mode?.canyon?.on===true&&
+    !st.hudHidden&&m.car!==false&&(
+      (!s&&this.phase==='ready'&&this.missingAt!==null&&now-this.missingAt<=PANEL_GAP_MS&&
+       (!reason||reason==='panel hidden')) ||
+      (b.redraw&&!reason&&s?.phase==='live'&&this.phase==='live'));
   if(!b||m.track!==b.track||st.world===false||st.finished||st.replay||st.autopilot||
      (!absent&&(!grid||grid!==b.grid||m.car===false||m.carModel!==b.model||m.carKey!==b.key||
        m.events?.resets!==b.resets||!Number.isFinite(m.speed)||m.speed<0||m.speed>8))||
-     (b.participating&&m.mode?.canyon?.on===false)||s?.phase==='live'||this.phase==='live'||
+     (b.participating&&m.mode?.canyon?.on===false)||(b.redraw&&m.mode?.canyon?.on!==true)||
+     (!redraw&&(s?.phase==='live'||this.phase==='live'))||
      now-this.joinAt>95000||(this.readyAt!==null&&now-this.readyAt>8500)){
    this.suspended=false;this.reset();this.baseline(s);return 'cancelled';
   }
+  b.redraw=!!redraw;
+  if(redraw)return null;
   if(reason){
    if(!entering)return null;
    this.interruption=reason;this.suspend();return 'suspended';
@@ -152,7 +167,7 @@ class Gate{
    this.waitAt=now;this.waitSeconds=s.seconds;return fresh?'joined':null;
   }
   if(this.joinAt===null||this.consumed||now-this.joinAt>95000)return null;
-  if(this.missingAt!==null){if(now-this.missingAt>350){this.reset();return 'cancelled';}this.missingAt=null;}
+  if(this.missingAt!==null){if(now-this.missingAt>PANEL_GAP_MS){this.reset();return 'cancelled';}this.missingAt=null;}
   if(s.phase==='ready'&&this.phase==='waiting'){
    // A previous waiting panel is required; unscoped Get ready is never enough.
    this.phase='ready';this.readyAt=now;return 'ready';
@@ -172,7 +187,7 @@ class Gate{
   if(this.missingAt!==null)this.pauseMissing(now);
   if(this.suspended&&!this.interruption)return false;
   if(now-this.joinAt>95000||(this.liveAt!==null&&now-this.liveAt>500)||(this.readyAt!==null&&now-this.readyAt>8500)||
-     (!this.suspended&&this.missingAt!==null&&now-this.missingAt>350)){
+     (!this.suspended&&this.missingAt!==null&&now-this.missingAt>PANEL_GAP_MS)){
    this.suspended=false;this.reset();return true;
   }
   return false;
@@ -188,7 +203,7 @@ class Gate{
 class FallbackGuard {
  constructor(){this.claimed=false;this.snapshot=null;this.absentAt=null;}
  observe(snapshot,now){this.snapshot=snapshot;if(snapshot){this.claimed=true;this.absentAt=null;}else if(this.absentAt===null)this.absentAt=now;}
- begin(now,gate){if(this.snapshot||gate?.suspended)return false;if(this.claimed&&(this.absentAt===null||now-this.absentAt<=350||(gate?.joinAt!=null&&!gate.consumed)))return false;this.claimed=false;return true;}
+ begin(now,gate){if(this.snapshot||gate?.suspended)return false;if(this.claimed&&(this.absentAt===null||now-this.absentAt<=PANEL_GAP_MS||(gate?.joinAt!=null&&!gate.consumed)))return false;this.claimed=false;return true;}
  allows(gate){return !this.claimed&&!this.snapshot&&!gate?.suspended;}
  veto(now){this.claimed=true;if(!this.snapshot)this.absentAt=now;}
 }

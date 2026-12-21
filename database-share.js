@@ -31,6 +31,7 @@
   const errors = {
     NOT_PAIRED: 'Connect your profile in Settings → Website connection, then try again.',
     OFFLINE: 'Could not reach Bayview Racers. Check your connection and try again.',
+    CLOCK_SKEW: 'The recorded race week has not started yet. Your runs are saved locally. Check your clock and try again later.',
     UPLOADS_PAUSED: 'Uploads are paused. Your runs are saved locally. Try again later.',
     PUBLIC_CONSENT_REQUIRED: 'Your runs are saved locally. Select “Allow public sharing” in your profile on the Bayview Racers website, then click Share best times again.',
     BLOCKED: 'Uploads are unavailable for this profile.'
