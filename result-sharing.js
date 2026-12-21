@@ -1,4 +1,4 @@
-/* Local demos and a separately paired, fixed HTTPS development endpoint. */
+/* Bayview Racers results, consent and racing references. */
 const DDShareDemo = (() => {
   'use strict';
   const key = 'bvrSeason1Offline';
@@ -82,19 +82,38 @@ const DDShareDemo = (() => {
       path += '/' + payload.id;
       headers['X-Run-Id'] = payload.runId;
     }
-    const response = await fetch(path, options);
+    let response;
+    try{response=await fetch(path, options)}
+    catch(e){
+      if(e.name==='TimeoutError'||e.name==='AbortError'||e.name==='TypeError'){
+        e=Object.assign(Error('Leaderboard unavailable'),{transient:true,reason:e.name==='TypeError'?'NETWORK':'TIMEOUT'});
+      }
+      throw e;
+    }
     if (response.status===503) {
       const failure=await response.json().catch(()=>null);
       if(failure?.reason==='UPLOADS_PAUSED')
         throw Error(failure.code==='PUBLIC_CONSENT_REQUIRED' ? failure.code : 'UPLOADS_PAUSED');
     }
     if (checkDriver)await checkBlock(response);
-    if (!response.ok) throw Error('Local leaderboard unavailable');
+    if (!response.ok) {
+      const status=response.status;
+      const wait=Number(response.headers.get('Retry-After'));
+      throw Object.assign(Error('Local leaderboard unavailable'),{
+        reason:'HTTP_'+status,transient:status===408||status===429||status>=500,
+        retryAfter:Number.isFinite(wait)?Math.min(wait*1000,86400000):0
+      });
+    }
     if (method === 'DELETE') {
       if (response.status !== 204) throw Error('Withdrawal not confirmed');
       return;
     }
-    return response.json();
+    try{return await response.json()}
+    catch(e){
+      if(e.name==='AbortError'||e.name==='TimeoutError'||e.name==='TypeError')
+        throw Object.assign(Error('Incomplete response'),{transient:true,reason:e.name==='TypeError'?'NETWORK':'TIMEOUT'});
+      throw e;
+    }
   }
 
   function preparePairing() {
@@ -244,7 +263,7 @@ const DDShareDemo = (() => {
   }
 
   async function state(independent = false) {
-    const data = await chrome.storage.local.get([key, boardKey, bestKey, conflictKey, 'ddRunRevision']);
+    const data = await chrome.storage.local.get([key, boardKey, bestKey, conflictKey, retryKey, 'ddRunRevision']);
     const board = data[boardKey]?.enabled === true && data[boardKey]?.profile?.dev === true;
     const value = data[board ? boardKey : key];
     if (board && value.profile && Object.hasOwn(value.profile, 'device')) {
@@ -272,7 +291,7 @@ const DDShareDemo = (() => {
       ? data[bestKey] : null;
     const rejected=new Set(cache?.rejected),privateRuns=new Set(cache?.privateRuns);
     const ownerConflict=board && !!value.profile?.link && data[conflictKey]===value.profile.link;
-    return {board,ownerConflict,revision:data.ddRunRevision,highwayConsent:value?.highwayConsent===true, policy:board?await releases():null, profile:board ? value.profile : undefined, automatic:value?.automatic===true && !needsConsent, needsConsent, posted, confirmed:cache?.times, rejected, privateRuns};
+    return {board,queued:data[retryKey],ownerConflict,revision:data.ddRunRevision,highwayConsent:value?.highwayConsent===true, policy:board?await releases():null, profile:board ? value.profile : undefined, automatic:value?.automatic===true && !needsConsent, needsConsent, posted, confirmed:cache?.times, rejected, privateRuns};
   }
 
   async function settings(message) {
@@ -324,14 +343,16 @@ const DDShareDemo = (() => {
       await vault.save(profile, device, secured => DDDB.changePairing({
         enabled:true,automatic,withAnalysis:automatic,highwayConsent:automatic,weeklyConsent:automatic,
         profile:secured
-      },{[bestKey]:null}));
+      },{[bestKey]:null,[retryKey]:null,[statusKey]:null}));
+      schedule([]);
       return settings({probe:true});
     }
     if (message.unpair === true) {
       if (!link || link!==message.link || message.confirmed!==true) throw Error('Profile changed.');
       await identifyBeforeDisconnect(value);
       const device = await vault.deviceFor(value.profile).catch(() => null);
-      await DDDB.changePairing({enabled:false,automatic:false},{[bestKey]:null});
+      await DDDB.changePairing({enabled:false,automatic:false},{[bestKey]:null,[retryKey]:null,[statusKey]:null});
+      schedule([]);
       await vault.prune();
       // Always allow offline disconnect. The web profile can revoke an unreachable device.
       try {
@@ -364,8 +385,9 @@ const DDShareDemo = (() => {
         target.needsConsent=false;
       }
       await chrome.storage.local.set(value.board ?
-        {[boardKey]: {enabled:true, automatic:value.automatic, highwayConsent:value.automatic, weeklyConsent:value.automatic, withAnalysis:!!value.profile?.dev && value.automatic, ...(link?{profile:value.profile}:{})}} :
+        {...(!value.automatic?{[retryKey]:null,[statusKey]:null}:{}),[boardKey]: {enabled:true, automatic:value.automatic, highwayConsent:value.automatic, weeklyConsent:value.automatic, withAnalysis:!!value.profile?.dev && value.automatic, ...(link?{profile:value.profile}:{})}} :
         {[key]: {automatic:value.automatic, posted:value.posted}});
+      if(value.board&&!value.automatic)schedule([]);
     }
     if (message.probe === true && value.board) {
       try {
@@ -477,6 +499,10 @@ const DDShareDemo = (() => {
     return {version:1,points:run.points.map(([t,...rest])=>[t*1000,...rest]),
       telemetry:run.telemetry.map(row=>idx.map((i,j)=>j===12&&run.direction!=='highway'?null:row[i]??null))};
   }
+  function referenceSupported(value,run){
+    return value.policy?.referenceBuilds?.includes(run.captureVersion) ??
+      (run.captureVersion===chrome.runtime.getManifest().version);
+  }
   async function sendReference(value,item,run,id){
     const {runId,course,carKey}=item;
     const reference=fullReference(run);
@@ -535,12 +561,17 @@ const DDShareDemo = (() => {
         const times={...value.confirmed};
         includeTime(times,item);
         await remember(value,times);
+        // A manual recovery or faster finish supersedes any queued attempt.
+        if(value.queued?.some(q=>q.slot===slot(item)&&q.timeMs>=item.timeMs)){
+          const queue=await readQueue().catch(()=>[]);
+          await writeQueue(queue.filter(q=>q.slot!==slot(item)||q.timeMs<item.timeMs)).catch(()=>{});
+        }
       }
       const ladder=resource==='results' && value.profile?.dev && standing(reply.ladder,item.weekId);
       const receipt=ladder ? {ladder} : {};
       onReceipt?.(receipt);
       if(resource==='results'&&value.profile?.dev&&value.profile.shareRecords===true&&
-         (value.policy?.referenceBuilds?.includes(run.captureVersion) ?? (run.captureVersion===chrome.runtime.getManifest().version))){
+         referenceSupported(value,run)){
         try{await sendReference(value,item,run,reply.id)}
         catch{ return {...receipt,referenceFailed:true}; }
       }
@@ -558,10 +589,101 @@ const DDShareDemo = (() => {
     return best?.shared ? null : best;
   }
 
-  async function saved(run, onRecord, onReceipt) {
+  // A retry is tied to one failed automatic capture. Never turn a reconnect,
+  // an update or a manual upload into an upload of the rest of the garage.
+  const retryKey=boardKey+'AutoRetryV1', statusKey=boardKey+'AutoStatusV1';
+  const delays=[5000,12000,24000];
+  let retryTimer;
+  function schedule(queue){
+    clearTimeout(retryTimer);
+    const next=queue[0];
+    if(next)retryTimer=setTimeout(()=>serial(retryNext).catch(()=>{}),Math.max(0,next.due-Date.now()));
+  }
+
+  async function readQueue(){
+    const list=(await chrome.storage.local.get(retryKey))[retryKey];
+    return Array.isArray(list)?list.filter(job=>job && typeof job.link==='string' &&
+      typeof job.runId==='string' && Number.isFinite(job.due) && job.expires>Date.now() &&
+      Number.isInteger(job.attempt) && job.attempt>=0 && job.attempt<delays.length):[];
+  }
+  async function writeQueue(queue,status){
+    queue.sort((a,b)=>a.due-b.due);
+    await chrome.storage.local.set({[retryKey]:queue,...(status?{[statusKey]:status}:{})});
+    schedule(queue);
+  }
+  function resumeRetries(){
+    // MV3 may discard a sleeping worker. Load persisted deadlines once on wake.
+    return serial(async()=>schedule(await readQueue())).catch(()=>{});
+  }
+  function failureCode(e){
+    return uploadPaused(e?.message)?e.message:e?.message==='DRIVER_BLOCKED'?'BLOCKED':
+      e?.message==='Profile changed.'?'PROFILE_CHANGED':e?.reason||'UNCONFIRMED';
+  }
+  async function enqueue(item,value,error,stage){
+    if(!value.profile?.dev||!item.link||!item.automatic||!error.transient)return false;
+    const queue=await readQueue(), now=Date.now();
+    const job={link:item.link,owner:value.profile.owner,runId:item.runId,slot:slot(item),
+      timeMs:item.timeMs,reference:value.profile.shareRecords===true,stage,
+      attempt:0,due:now+Math.max(delays[0],error.retryAfter||0),expires:now+86400000};
+    const rest=queue.filter(q=>q.link===job.link&&q.slot!==job.slot);
+    await writeQueue([...rest,job]);
+    return true;
+  }
+
+  async function retryResult(job){
+    const value=await state(), profile=value.profile;
+    if(!profile?.dev||profile.link!==job.link||!value.automatic||value.ownerConflict||
+       (job.owner!==undefined&&job.owner!==profile.owner))return 'cancelled';
+    // Lookup by original ID in the active owner's garage. No track samples,
+    // pairing credentials or other driver's data are copied into the queue.
+    const run=await DDDB.get(job.runId), current=run&&candidate(run);
+    if(!current||slot(current)!==job.slot||current.timeMs!==job.timeMs||
+       !eligible(current,value)?.automatic||await DDIntegrity.verify(run)!=='matched')return 'cancelled';
+    const receipts=await historyFor(value,true);
+    const known=receipts.find(r=>r.runId===job.runId);
+    if(known){
+      if(!known.active||known.private||known.rejected||known.timeMs!==current.timeMs||
+         slot({...known,weekId:receiptWeek(known)})!==job.slot)return 'cancelled';
+      // A POST may have reached Website even though its reply timed out.
+      // Complete only the missing optional reference, never POST the time twice.
+      if(job.stage==='upload'&&job.reference&&profile.shareRecords&&known.hasTrace===true&&
+         !known.hasReference&&Number.isSafeInteger(known.id)&&referenceSupported(value,run)){
+        try{await sendReference(value,current,run,known.id)}catch{return 'reference-failed'}
+      }
+      return 'shared';
+    }
+    if(current.timeMs>=confirmedMs(value,current))return 'superseded';
+    const best=await uploadCandidate(value,current,run);
+    if(!best?.automatic)return 'superseded';
+    if(!job.reference)value.profile={...value.profile,shareRecords:false};
+    job.stage='upload';
+    const result=await post(best,value,run);
+    return result?.referenceFailed?'reference-failed':'shared';
+  }
+
+  async function retryNext(){
+    const queue=await readQueue(), job=queue[0];
+    if(!job||job.due>Date.now()){schedule(queue);return}
+    queue.shift();
+    const status={runId:job.runId,attempt:job.attempt+1};
+    try{status.state=await retryResult(job)}
+    catch(e){
+      status.reason=failureCode(e);
+      status.state='failed';
+      job.attempt++;
+      if(e.transient&&job.attempt<delays.length){
+        job.due=Date.now()+Math.max(delays[job.attempt],e.retryAfter||0);
+        if(job.due<job.expires){queue.push(job);status.state='retrying'}
+      }
+    }
+    await writeQueue(queue,status);
+  }
+
+  async function saved(run, onRecord, onReceipt, report={}) {
     const current = candidate(run);
     if (!current) return null;
     const value = await state().catch(()=>null);
+    report.state=value?.profile?.dev ? (value.automatic?'checking':'manual') : 'offline';
     let unavailable;
     if(value?.profile?.dev && value.profile.link){
       // A previous winner may have been rejected, restored or moved into
@@ -569,9 +691,11 @@ const DDShareDemo = (() => {
       // Refresh before reading the garage: this can also confirm a legacy owner.
       // Even the first finish of a new week can be affected by a decision
       // about last week's All time best. This is a read, not upload consent.
-      try { await historyFor(value,false,1800); }
-      catch(e) { unavailable=e; }
-      if(value.rejected.has(run.id) || current.timeMs>=confirmedMs(value,current))return null;
+      const started=performance.now();
+      try { await historyFor(value,true); }
+      catch(e) { unavailable=e;report.reason=failureCode(e); }
+      report.historyMs=Math.round(performance.now()-started);
+      if(value.rejected.has(run.id) || current.timeMs>=confirmedMs(value,current)){report.state='not-faster-or-rejected';return null;}
     }
     const rows = await DDDB.demoCandidates(other => !DD1250Core.modelKey(other) || modelKey(other)===current.carKey,false,true);
     // The worker has just sealed and persisted this capture.
@@ -595,19 +719,26 @@ const DDShareDemo = (() => {
       timeMs:current.timeMs,weekly:true,allTime:current.weekId>0&&current.timeMs<allTimeMs,
       gainMs:Number.isFinite(previousMs)?previousMs-current.timeMs:null
     });
-    if(!best)return null;
+    if(!best){if(report.state==='checking')report.state='not-eligible';return null;}
     if(best.automatic){
+      report.state='uploading';
       try {
         if(unavailable)throw unavailable;
         Object.assign(best,await post(best, value, run, 'results', receipt=>{
+          report.state='shared';
           onReceipt?.({...best,...receipt,shared:true});
         }));
         best.shared = true;
+        report.state=best.referenceFailed?'reference-failed':'shared';
       } catch (e) {
         best.autoFailed = true;
+        report.state='failed';report.reason=failureCode(e);
+        if(await enqueue(best,value,e,unavailable?'history':'upload').catch(()=>false)){
+          best.retrying=true;report.state='retrying';
+        }
         if(uploadPaused(e.message))best.error=e.message;
       }
-    }
+    }else if(report.state==='checking')report.state='manual';
     return best;
   }
 
@@ -794,5 +925,5 @@ const DDShareDemo = (() => {
     return {};
   }
 
-  return {serial, preparePairing, courseFor, request, saved, batch, analysisTrace, syncDriver, records, fullReference};
+  return {serial, preparePairing, resumeRetries, courseFor, request, saved, batch, analysisTrace, syncDriver, records, fullReference};
 })();

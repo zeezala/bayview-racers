@@ -21,7 +21,7 @@ with TemporaryDirectory() as temp, sync_playwright() as pw:
     errors = []
     page.on('pageerror', lambda exc: errors.append(str(exc)))
     page.goto(game_url)
-    launcher = page.locator('#deadfall-delta-recorder')
+    launcher = page.locator('#bvr-delta-recorder')
     expect(launcher).to_be_visible()
     frame = page.frame_locator('iframe[title="Bayview Racers HUD settings"]')
     switch = frame.get_by_role('switch', name='Snap to Grid', exact=True)

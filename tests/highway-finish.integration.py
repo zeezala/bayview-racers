@@ -16,6 +16,9 @@ fixture.MANIFEST = json.loads((base/'manifest.json').read_bytes())
 fixture.WORKER = (base/'background.js').read_text(encoding="utf-8")
 version = fixture.MANIFEST["version"]
 beta = version.startswith("0.13.")
+public = version.startswith("1.")
+site = "bvracers.xyz" if public else ("beta" if beta else "dev")+".bvracers.xyz"
+full_reference = public or version in ("0.13.0.12","0.13.0.13","0.13.0.14")
 game = fixture.ORIGIN
 fields = 'receivedMs gameTime frame x y z speed rpm gear throttle brake airborne resets track nitrousOn state_world state_finished state_countdown impacts'.split()
 
@@ -87,9 +90,10 @@ def play(browser,automatic):
     page.set_content('<div id="gamepanel"></div><iframe name="worker" hidden></iframe>')
     worker=page.frame(name='worker')
     fixture.install(worker)
-    worker.evaluate("""async ([beta,automatic])=>{
+    worker.evaluate("""async ([production,automatic,site,version])=>{
+      chrome.runtime.getManifest=()=>({version});
       const local=fetch;
-      const boardKey=beta?'bvrSeason1Board':'ddLocalBoardV1';
+      const boardKey=production?'bvrSeason1Board':'ddLocalBoardV1';
       mem[boardKey]={enabled:true,automatic,withAnalysis:true,highwayConsent:true,
         profile:{dev:true,nickname:'Tester',device:'H'.repeat(43),link:'test'}};
       // Weekly consent is separate from the legacy Highway opt-in. First
@@ -108,16 +112,16 @@ def play(browser,automatic):
         if(url.endsWith('/reference/share')){
           refs.push(JSON.parse(options.body));return Response.json({id:42,shared:true});
         }
-        if(url!=='https://'+(beta?'beta':'dev')+'.bvracers.xyz/extension/results')throw Error('wrong endpoint');
+        if(url!=='https://'+site+'/extension/results')throw Error('wrong endpoint');
         // The development client checks existing shared PBs before uploading.
-        if(options.method==='GET')return Response.json({results:[]});
+        if(options.method==='GET')return Response.json({owner:7,results:[]});
         if(options.method!=='POST')throw Error('wrong submission method');
         sent.push(JSON.parse(options.body));
         return Response.json({id:42,active:true,hasTrace:true});
       };
-    }""",[beta,automatic])
-    if version in ('0.13.0.12','0.13.0.13','0.13.0.14') and automatic:
-        worker.evaluate("version=>{chrome.runtime.getManifest=()=>({version});mem.bvrSeason1Board.profile.shareRecords=true}",version)
+    }""",[public or beta,automatic,site,version])
+    if full_reference and automatic:
+        worker.evaluate("mem.bvrSeason1Board.profile.shareRecords=true")
     page.evaluate("""version=>{
       const attach=Element.prototype.attachShadow;
       Element.prototype.attachShadow=function(o){return attach.call(this,{...o,mode:'open'})};
@@ -158,11 +162,11 @@ def play(browser,automatic):
       // The exact waiting and Get ready layouts are reconstructed from the screenshots.
       await panel('Highway race\\n17 players\\nStarts in 17 s\\nGhost cars: Always\\n9');
       tick(1050);
-      if(!document.getElementById('deadfall-highway-status').shadowRoot.querySelector('#time').hidden)throw Error('Joining timer');
+      if(!document.getElementById('bvr-highway-status').shadowRoot.querySelector('#time').hidden)throw Error('Joining timer');
       tick(18000);
       await panel('Highway race\\n23 players\\nGet ready\\nGhost cars: Always\\n9');
       tick(18100);
-      if(document.getElementById('deadfall-highway-status').shadowRoot.querySelector('#time').hidden)throw Error('Ready missing');
+      if(document.getElementById('bvr-highway-status').shadowRoot.querySelector('#time').hidden)throw Error('Ready missing');
       window.now=23000;
       await panel('Highway race 0:00.0');
       let last=0;
@@ -189,15 +193,15 @@ def play(browser,automatic):
         page.locator('#shareNow').click(timeout=10000)
     worker.wait_for_function("sent.length===1",timeout=5000)
     if "pairing.js" in fixture.WORKER.splitlines()[0]:
-        worker.evaluate("beta=>checkProtectedPair('H'.repeat(43), beta?'bvrSeason1Board':'ddLocalBoardV1')", beta)
+        worker.evaluate("production=>checkProtectedPair('H'.repeat(43), production?'bvrSeason1Board':'ddLocalBoardV1')", public or beta)
     payload,=worker.evaluate('sent')
     assert payload['measurement']=='auto' and payload['course']=='highway' and payload['captureVersion']==version
     assert abs(payload['timeMs']-target)<10 and round(payload['timeMs']/10)==target//10,payload['timeMs']
-    if version in ('0.13.0.11','0.13.0.12','0.13.0.13','0.13.0.14'):
+    if full_reference or version=='0.13.0.11':
         assert 'weekId' in payload and 'bop' in payload and payload.get('finishedAt')
         if len(sys.argv)>1:
             refs=worker.evaluate('refs')
-            assert len(refs)==int(automatic and version in ('0.13.0.12','0.13.0.13','0.13.0.14'))
+            assert len(refs)==int(automatic and full_reference)
             req={'record':payload,'share':refs[0]} if refs else payload
             subprocess.run(['node',str(tests.parents[1]/'tools/check_weekly_upload.mjs')],input=json.dumps(req).encode(),check=True)
     points=payload['trace']['points']

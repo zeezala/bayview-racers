@@ -17,7 +17,7 @@ function miniColor(q){
   return q.delta<0?mixColor('#426254',C.fast,0.25+mag*0.75):mixColor('#6a4a50',C.slow,0.25+mag*0.75);
 }
 const {calculate,telemetry}=globalThis.DDRunAnalysis;
-const host=document.createElement('div');host.id='deadfall-run-analysis';life.own(host);host.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483647;font-family:system-ui,sans-serif';
+const host=document.createElement('div');host.id='bvr-run-analysis';life.own(host);host.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483647;font-family:system-ui,sans-serif';
 const root=DDRunAnalysisView.mount(host);
 const $=id=>root.getElementById(id),el=(tag,text,cl)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cl)n.className=cl;return n;},svg=(tag,attr)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attr))n.setAttribute(k,v);return n;};
 life.mountOverlay(host);for(const type of ['keydown','keyup','keypress'])root.addEventListener(type,e=>e.stopPropagation());
@@ -221,7 +221,8 @@ function offerShare(share,record){
  $('shareDetails').textContent=share.nickname+(share.link?' · Bayview Racers':share.board?' · Local leaderboard':'')+' · Auto timing · v'+share.captureVersion;
  shareCard.hidden=false;
 
- if(share.autoFailed)shareFailed(share.error);
+ if(share.retrying)shareState('error','Saved locally. Connection interrupted. Auto-share will retry.');
+ else if(share.autoFailed)shareFailed(share.error);
  else shareState('offer',share.dev?'Publish this weekly best on bvracers.xyz? Includes your name, time, finish date and time, race week, BoP when known, '+(share.course==='highway'?'NOS usage':'sectors')+', position, speed and gas/brake.':share.link?'Share this time directly with your local Bayview Racers profile?':share.board?'Share this time on this PC at 127.0.0.1:8765 or choose Later.':'Local demo · Simulation only. Enable the leaderboard in Website connection.');
 }
 $('shareLater').onclick=closeShare;
@@ -365,7 +366,13 @@ life.get('ddRunAnalysisKey').then(s=>{shortcut=DDPopup.key(s.ddRunAnalysisKey,'F
 function updateKey(){$('shortcut').textContent=shortcut;$('launchHint').textContent='Press '+shortcut+' to open or click here'}
 life.on(window,'keydown',e=>{if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.isComposing||e.key.toUpperCase()!==shortcut.toUpperCase()||e.composedPath().some(x=>x instanceof Element&&x.matches('input,textarea,select,[contenteditable=true],[role=textbox]'))||globalThis.__ddReadyVisible||globalThis.__ddHighwayBusy||globalThis.__ddHighwayLast||active||!current||dismissed)return;if(!$('panel').hidden){e.preventDefault();e.stopPropagation();$('min').click()}else if(!announcement.hidden||!$('launch').hidden||DDPopup.prefs.hideAnalysis){e.preventDefault();e.stopPropagation();$('launch').click()}},true);
 $('dismissReminder').onclick=()=>{reminderDismissed=true;$('reminder').hidden=true};life.interval(()=>{if(!current&&!highwayKey)return;if(!announcement.hidden&&(globalThis.__ddHighwayBusy||globalThis.__ddReadyVisible))hideRecord();if(shareOffer&&(globalThis.__ddHighwayBusy||globalThis.__ddReadyVisible))closeShare();if(!current)return;const ms=Math.max(0,launcherDeadline-performance.now());$('launchProgress').style.width=(openedOnce?100:ms/450)+'%';if(!active&&!$('panel').hidden&&!reminderDismissed&&finishAt&&performance.now()-finishAt>=50000)$('reminder').hidden=false;},250);
-globalThis.DDPostRun={present,confirmed,releaseGuest,pairingChanged,refreshUnits(){
+function retryStatus({runId,state,reason}){
+ if(runId!==shareOffer?.runId||!shareOffer?.retrying||shareCard.dataset.state==='pending')return;
+ if(state==='shared'||state==='superseded'||state==='cancelled')closeShare();
+ else if(state==='reference-failed')shareState('done','Time shared. Full reference unavailable.');
+ else if(state==='failed')shareFailed(reason);
+}
+globalThis.DDPostRun={present,confirmed,releaseGuest,pairingChanged,retryStatus,refreshUnits(){
   if(!current)return;
   $('launchSummary').replaceChildren(DDLaunchView.render(current.run,launchStats));
   if(model)draw();

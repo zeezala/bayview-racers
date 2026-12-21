@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const core = require('../hud1250-core.js');
+const core = require('../car-telemetry.js');
 const timing = require('../timing-engine.js');
 const tracks = require('../timing-data.json').config.tracks;
 

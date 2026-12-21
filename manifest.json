@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Bayview Racers",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Live race timing, a customizable HUD, local telemetry and optional time sharing with run analysis on Bayview Racers.",
   "icons": {
     "16": "icon16.png",
@@ -40,7 +40,7 @@
         "run-analysis-view.js",
         "post-run.js",
         "gear-assist.js",
-        "hud1250-core.js",
+        "car-telemetry.js",
         "hud-extra.js",
         "visual-hud.js",
         "backup.js",
@@ -104,7 +104,7 @@
         "shared-analysis.js",
         "launch-analysis.js",
         "visual-hud.js",
-        "hud1250-core.js",
+        "car-telemetry.js",
         "hud-extra.js"
       ],
       "matches": [

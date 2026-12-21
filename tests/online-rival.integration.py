@@ -21,13 +21,13 @@ def replay(browser,ref):
       };
     }""",ref)
     for key,hint in [('toggle','BVR Settings'),('dbShortcut','BVR Database (opens in new tab)')]:
-        button=p.locator('#deadfall-delta-recorder #'+key)
+        button=p.locator('#bvr-delta-recorder #'+key)
         button.hover()
-        expect(p.locator('#deadfall-delta-recorder [role=tooltip]')).to_have_text(hint)
+        expect(p.locator('#bvr-delta-recorder [role=tooltip]')).to_have_text(hint)
     p.mouse.move(1,1)
     p.keyboard.press('Enter')
     p.evaluate('clock(1100);feed(pts[0]);clock(1350);feed(pts[0])')
-    expect(p.locator('#deadfall-ready-status #heading')).to_contain_text('JOINING')
+    expect(p.locator('#bvr-ready-status #heading')).to_contain_text('JOINING')
     assert not p.evaluate('sent.length')
     p.evaluate("""()=>{
      document.querySelector('#gamepanel').innerHTML='<div>Canyon race 20 players</div><div id="statusLine">Starts in 11 s</div>';
@@ -39,7 +39,7 @@ def replay(browser,ref):
     course='uphill' if ref['direction']=='uphill' else 'downhill-no-jump'
     assert p.evaluate("sent.map(m=>m.course)")==[course]
     assert p.evaluate("sent[0].carKey")=='corolla'
-    ready=p.locator('#deadfall-ready-status')
+    ready=p.locator('#bvr-ready-status')
     expect(ready.locator('#bvr-records')).to_have_count(1)
     toggle=box.locator('button.toggle')
     expect(toggle).to_have_attribute('aria-expanded','true')
@@ -67,7 +67,7 @@ def replay(browser,ref):
         expect(toggle).to_contain_text("No jump")
         assert p.evaluate("sent.map(m=>m.course)")==[course,'downhill-with-jump',course]
     box.get_by_role('button',name='Pilot',exact=False).click()
-    label=p.locator('#deadfall-ready-status #label')
+    label=p.locator('#bvr-ready-status #label')
     expect(label).to_contain_text('Weekly Best · Pilot')
     expect(box.get_by_role('status')).to_contain_text('WB reference selected')
     expect(box.get_by_role('button',name='Use local reference')).to_have_count(0)
@@ -103,7 +103,7 @@ def replay(browser,ref):
         !calls.includes('dd-racing-line')&&!calls.includes('dd-session-ref')
     }""")
     p.keyboard.press('f')
-    panel=p.locator('#deadfall-run-analysis #panel')
+    panel=p.locator('#bvr-run-analysis #panel')
     expect(panel).to_be_visible()
     expect(panel).to_contain_text('World Record · Champion')
     expect(panel.locator('#map svg').first).to_be_visible()
@@ -154,10 +154,10 @@ def highway(browser,ref):
         await panel('Highway race\n23 players\nGet ready\nGhost cars: Always\n9');
         grid(18100);
     }""")
-    box=page.locator('#deadfall-highway-status #bvr-records')
+    box=page.locator('#bvr-highway-status #bvr-records')
     box.get_by_role('button',name='Beacon',exact=False).click()
     page.evaluate('grid(18500)')
-    expect(page.locator('#deadfall-highway-status #label')).to_contain_text('Beacon')
+    expect(page.locator('#bvr-highway-status #label')).to_contain_text('Beacon')
     page.evaluate("""async()=>{
         clock(18800);feed([0,-1191,-309,25,0],1,{state:{world:true,menu:true,paused:true}});
         const panel=document.querySelector('#gamepanel');
@@ -165,8 +165,8 @@ def highway(browser,ref):
         clock(20700);panel.hidden=false;await Promise.resolve();
         grid(20720);
     }""")
-    expect(page.locator('#deadfall-highway-status #label')).to_be_visible()
-    expect(page.locator('#deadfall-highway-status #label')).to_contain_text('Beacon')
+    expect(page.locator('#bvr-highway-status #label')).to_be_visible()
+    expect(page.locator('#bvr-highway-status #label')).to_contain_text('Beacon')
     assert page.evaluate('sent.length')==2
     page.evaluate("""async()=>{
         const panel=async text=>{document.querySelector('#gamepanel').innerText=text;await Promise.resolve()};

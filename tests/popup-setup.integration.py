@@ -29,7 +29,7 @@ with sync_playwright() as pw:
    return get.call(this,type,opts);
   };
  }""")
- for name in ['speed-units.js','hud1250-core.js','hud-extra.js','visual-hud.js','hud-options.js','hud-performance.js','racing-line.js','racing-line-paint.js','brake-bar.js','hud-line-preview.js','hud-grid.js','hud-editor.js']:p.add_script_tag(content=(base/name).read_text(encoding='utf-8'))
+ for name in ['speed-units.js','car-telemetry.js','hud-extra.js','visual-hud.js','hud-options.js','hud-performance.js','racing-line.js','racing-line-paint.js','brake-bar.js','hud-line-preview.js','hud-grid.js','hud-editor.js']:p.add_script_tag(content=(base/name).read_text(encoding='utf-8'))
  p.evaluate("window.dispatchEvent(new MessageEvent('message',{source:window,origin:'https://nfsu2.xyz',data:{ddEditor:'init',first:false,systems:['Linea','Halo','Duo','Orbit','Micro','Puls','Horizont','Zenit','Retro'],values:{key:'F',referenceKey:'F8',settingsKey:'F9',readyPos:null,analysisPos:null},positions:{},offsets:{unit:[0,0],gear:[0,0],deltaText:[0,0]},referenceModes:{Downhill:'Best Lap',Uphill:'Best Lap'}}}))");p.wait_for_timeout(300);f=p;print('errors initial',errors);f.get_by_role('button',name='Pop-up Windows',exact=True).click();a=f.locator('#popup-settings-preview');assert a.is_visible();assert a.locator('.preview-key-hint').inner_text().startswith('B'); print('race preview',a.bounding_box());
  assert f.locator('#settingsVersion').inner_text()=='1.2.3.4'
  assert a.locator('.preview-ladder').is_visible()
@@ -293,7 +293,7 @@ with sync_playwright() as pw:
  p.mouse.move(h['x']+8,h['y']+7);p.mouse.down();p.mouse.move(400,220,steps=6);p.mouse.up()
  advance('Website connection')
  assert 'Not paired' in w.locator('#setup-pairing').inner_text()
- assert w.locator('.pair-link').get_attribute('href')=='https://dev.bvracers.xyz/'
+ assert w.locator('.pair-link').get_attribute('href')=='https://bvracers.xyz/'
  assert p.evaluate("shareChecks.length===1&&shareChecks[0].probe&&!shareChecks[0].automatic")
  click_button('Finish setup')
  result=p.evaluate("messages.filter(m=>m?.ddEditor==='close').at(-1)")

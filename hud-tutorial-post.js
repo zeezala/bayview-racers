@@ -17,7 +17,7 @@ function miniColor(q){
   return q.delta<0?mixColor('#426254',C.fast,0.25+mag*0.75):mixColor('#6a4a50',C.slow,0.25+mag*0.75);
 }
 const {calculate,telemetry}=globalThis.DDRunAnalysis;
-const host=document.createElement('div');host.id='deadfall-run-analysis';host.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483647';
+const host=document.createElement('div');host.id='bvr-run-analysis';host.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483647';
 const root=DDRunAnalysisView.mount(host,true);
 const $=id=>root.getElementById(id),el=(tag,text,cl)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cl)n.className=cl;return n;},svg=(tag,attr)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attr))n.setAttribute(k,v);return n;};
 function mount(){const parent=document.fullscreenElement||document.body||document.documentElement;if(host.parentNode!==parent)parent.append(host);}mount();document.addEventListener('fullscreenchange',mount);for(const type of ['keydown','keyup','keypress'])root.addEventListener(type,e=>e.stopPropagation());

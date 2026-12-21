@@ -1,4 +1,4 @@
-/* Bayview Racers 0.12.50 — telemetry helpers and display-name aliases. */
+/* Bayview Racers — telemetry helpers and display-name aliases. */
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.DD1250Core=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
 'use strict';
 // Stable leaderboard keys. tests enforce parity with online/dev/cars.json.

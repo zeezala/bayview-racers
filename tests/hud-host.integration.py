@@ -40,8 +40,8 @@ def mount(page):
       window.ready=(overlay,origin=location.origin)=>window.dispatchEvent(new MessageEvent('message',
         {source:window,origin,data:{nfsu2:'feed-ready',overlay}}));
       window.hosted=(ids,target)=>{
-        const root=document.querySelector('#deadfall-run-analysis')?.parentElement;
-        return !!root&&!root.id&&root.parentNode===target&&ids.every(id=>document.getElementById('deadfall-'+id)?.parentNode===root);
+        const root=document.querySelector('#bvr-run-analysis')?.parentElement;
+        return !!root&&!root.id&&root.parentNode===target&&ids.every(id=>document.getElementById('bvr-'+id)?.parentNode===root);
       };
     }""", json.loads((BASE / "timing-data.json").read_bytes())["config"])
     for group in FIXTURE["MANIFEST"]["content_scripts"][:2]:
@@ -60,7 +60,7 @@ def mount(page):
       window.replacement=old.cloneNode(false);old.replaceWith(replacement);
     }""")
     page.wait_for_function("ids=>hosted(ids,replacement)", arg=HOSTS)
-    assert page.evaluate("document.querySelectorAll('#deadfall-run-analysis').length===1")
+    assert page.evaluate("document.querySelectorAll('#bvr-run-analysis').length===1")
     page.evaluate("document.querySelector('#stage').requestFullscreen()")
     page.wait_for_function("document.fullscreenElement?.id==='stage'")
     assert page.evaluate("ids=>hosted(ids,replacement)", HOSTS)
@@ -87,7 +87,7 @@ def editor(page):
     frame.locator("#autoBest").click()
     for part in ["weekly bests", "finish date and time", "race week", "BoP", "sampled positions"]:
         expect(card).to_contain_text(part)
-    assert page.evaluate("document.querySelector('iframe').parentNode===document.querySelector('#deadfall-run-analysis').parentNode")
+    assert page.evaluate("document.querySelector('iframe').parentNode===document.querySelector('#bvr-run-analysis').parentNode")
     if page.evaluate("!!Element.prototype.moveBefore"):
         page.evaluate("ready('ext-overlay')")
         expect(frame.locator("#autoBestCancel")).to_be_visible()
@@ -183,12 +183,12 @@ def analysis_layer(page):
         document.querySelector('#stage').append(el);
       }
     }""")
-    host = page.locator('#deadfall-run-analysis')
+    host = page.locator('#bvr-run-analysis')
     panel = host.locator('#panel')
     def in_front():
         expect(panel).to_be_visible()
         page.wait_for_function("""() => [40,220].every(y=>
-          document.elementFromPoint(innerWidth-72,y)?.id==='deadfall-run-analysis')""")
+          document.elementFromPoint(innerWidth-72,y)?.id==='bvr-run-analysis')""")
         box = panel.bounding_box()
         assert abs(box['x']+box['width']-page.viewport_size['width']+12)<1, box
         assert abs(box['y']-12)<1 and abs(box['height']-page.viewport_size['height']+24)<1, box
@@ -307,8 +307,8 @@ def main():
                 test(page)
                 assert not errors, errors
             page.evaluate("DDLifecycle.stop()")
-            expect(page.locator("#deadfall-run-analysis")).to_have_count(0)
-            expect(page.locator("#custom-overlay #deadfall-reload-notice")).to_have_count(1)
+            expect(page.locator("#bvr-run-analysis")).to_have_count(0)
+            expect(page.locator("#custom-overlay #bvr-reload-notice")).to_have_count(1)
             assert page.evaluate("DDLifecycle.overlayId===null")
             print("PASS lifecycle disconnect, recovery notice remains")
             recovery(page)

@@ -8,7 +8,7 @@ const life=globalThis.DDLifecycle;if(!life?.check()||globalThis.__ddStarted_join
  function signal(source){const now=performance.now();if(state.handle)state.handle(now,source);else{state.last=now;state.lastSource=source;}}
  life.on(window,'keydown',e=>{
   if(!['Enter','ArrowUp'].includes(e.key)||e.repeat||e.isComposing||e.altKey||e.ctrlKey||e.metaKey)return;
-  if(e.composedPath().some(x=>x instanceof Element&&(x.id?.startsWith('deadfall-')||x.matches(editable)))||blocked()){trace('join-input-filtered',{source:e.key,reason:'editable-or-extension-focus'});return;}
+  if(e.composedPath().some(x=>x instanceof Element&&(x.id?.startsWith('bvr-')||x.id?.startsWith('deadfall-')||x.matches(editable)))||blocked()){trace('join-input-filtered',{source:e.key,reason:'editable-or-extension-focus'});return;}
   signal(e.key);
  },true);
  // Standard Gamepad mapping: button 12 is D-pad Up (Xbox, PlayStation etc.).

@@ -12,7 +12,7 @@ with sync_playwright() as pw:
     page = browser.new_page(viewport=dict(width=1067, height=900))
     page.set_content('<main></main>')
     page.add_style_tag(path=base/'database.css')
-    for script in ('speed-units.js','timing-engine.js','hud1250-core.js','highway-core.js','highway-db.js'):
+    for script in ('speed-units.js','timing-engine.js','car-telemetry.js','highway-core.js','highway-db.js'):
         page.add_script_tag(path=base/script)
     page.evaluate("""async layout=>{
       window.fetch=async()=>({json:async()=>layout});

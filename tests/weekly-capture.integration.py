@@ -43,7 +43,7 @@ def prepare(browser, ref, highway_offset=None):
                 events:{resets:0,raceFinishes:3,finishReason:'line',finishTime:130.5},...extra});
         };
         // Exercise the real record/export handlers without saving any files.
-        const panel = document.getElementById('deadfall-delta-recorder').shadowRoot;
+        const panel = document.getElementById('bvr-delta-recorder').shadowRoot;
         window.action = id => panel.getElementById(id).click();
         const create = URL.createObjectURL;
         URL.createObjectURL = blob => {

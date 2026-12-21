@@ -8,7 +8,7 @@ def replay(browser, ref, expanded, eco=False):
     p,errors=setup_canyon(browser,ref,eco)
     p.keyboard.press('Enter')
     p.evaluate("clock(1100);feed(pts[0]);clock(1350);feed(pts[0])")
-    box=p.locator('#deadfall-ready-status')
+    box=p.locator('#bvr-ready-status')
     expect(box.locator('#heading')).to_contain_text('JOINING')
     for selector in ('#label','#time','#readybest','#readyoptimal','#jumpchoice','#refkey'):
         expect(box.locator(selector)).not_to_be_visible()
@@ -36,7 +36,7 @@ def replay(browser, ref, expanded, eco=False):
     for t,text in phases:
         p.evaluate("([t,s])=>{clock(t);document.querySelector('#statusLine').firstChild.data=s}",[t,text])
         p.evaluate("feed(pts[0])")
-    expect(p.locator('#deadfall-live-delta-hud')).to_be_visible()
+    expect(p.locator('#bvr-live-delta-hud')).to_be_visible()
     go=phases[-1][0]
     p.evaluate("""go=>{
         for(const pt of pts.slice(1)){clock(go+pt[0]*1000);feed(pt)}
@@ -47,7 +47,7 @@ def replay(browser, ref, expanded, eco=False):
     p.wait_for_timeout(120)
     if ref['direction']=='downhill':
         p.keyboard.press('f')
-        analysis=p.locator('#deadfall-run-analysis')
+        analysis=p.locator('#bvr-run-analysis')
         expect(analysis.locator('#panel')).to_be_visible()
         for section in ['S2.14','S2.15']:
             segment=analysis.locator('[data-mini="'+section+'"]')

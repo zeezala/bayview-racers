@@ -1,6 +1,7 @@
-importScripts('week.js','race-context.js','integrity.js','feed-schema.js','timing-engine.js','retention.js','route-classify.js','highway-core.js','racing-line.js','run-db.js','launch-analysis.js','hud1250-core.js','release-policy.js','pairing.js','share-demo.js');
+importScripts('week.js','race-context.js','integrity.js','feed-schema.js','timing-engine.js','retention.js','route-classify.js','highway-core.js','racing-line.js','run-db.js','launch-analysis.js','car-telemetry.js','release-policy.js','pairing.js','result-sharing.js');
 chrome.runtime.onInstalled?.addListener(DDShareDemo.preparePairing);
 chrome.runtime.onStartup?.addListener(DDShareDemo.preparePairing);
+DDShareDemo.resumeRetries();
 let openQueue=Promise.resolve();function openPage(p){const task=openQueue.catch(()=>{}).then(async()=>{const url=chrome.runtime.getURL(p);if(!p.startsWith('database.html'))return chrome.tabs.create({url});const base=chrome.runtime.getURL('database.html');const tabs=await chrome.tabs.query({});let tab=tabs.find(t=>t.url===base||t.url?.startsWith(base+'?'));if(!tab&&chrome.runtime.getContexts){const contexts=await chrome.runtime.getContexts({contextTypes:['TAB']});const ctx=contexts.find(c=>c.documentUrl===base||c.documentUrl?.startsWith(base+'?'));if(ctx)tab={id:ctx.tabId,windowId:ctx.windowId,url:ctx.documentUrl};}if(!tab)return chrome.tabs.create({url});await chrome.tabs.update(tab.id,{active:true,...(p.includes('?')&&tab.url!==url?{url}:{})});if(tab.windowId!=null)await chrome.windows.update(tab.windowId,{focused:true});return tab;});openQueue=task;return task;}
 chrome.action.onClicked.addListener(()=>openPage('database.html').catch(e=>console.error('Dashboard open failed:',e)));
 let initial,trackInitial;
@@ -28,6 +29,7 @@ async function storeCapture(r,data,evidence,captureLink){
  // Keep the entire history, including when a legacy cleanup preference is set.
  if(saved.changed)await changed();
  let share=null,record=null;
+ const autoShare={state:'ineligible'};
  if(saved.changed&&saved.confirmed&&saved.shareable&&r.demoCourse){
    // A storage error in the demo cannot fail or trigger a retry of the local run.
    try{
@@ -35,14 +37,14 @@ async function storeCapture(r,data,evidence,captureLink){
      // achievement or analysis waiting. Deliver once, only for this capture.
      let finish;
      const receipt=new Promise(resolve=>{finish=resolve});
-     const upload=DDShareDemo.saved(r,result=>{record=result},finish);
+     const upload=DDShareDemo.saved(r,result=>{record=result},finish,autoShare);
      // Keep the entire request window for the authenticated result. Its own
      // network timeout handles an unreachable server without inventing a rank.
      share=await Promise.race([upload,receipt]);
      if(record && share?.shared && share.ladder)record.ladder=share.ladder;
    }catch(e){console.warn('Run saved, check Best Times in Database',e);}
  }
- return {saved:true,confirmed:saved.confirmed,share,record,cleanup:null};}
+ return {saved:true,confirmed:saved.confirmed,share,record,autoShare,cleanup:null};}
 function correctEstimate(r,t){if(!Number.isFinite(t)||Math.abs(t-r.duration)>1)throw Error('Official time must be within 1 second of the estimate');const points=r.points.filter(p=>p[0]<t);const c=r.telemetryColumns||[],ix=['receivedMs','x','y','z','speed','airborne'].map(k=>c.indexOf(k));let tail=r.points.find(p=>p[0]>=t);if(!tail&&ix.every(i=>i>=0)){const extra=(r.telemetry||[]).filter(v=>ix.every(i=>Number.isFinite(v[i]))&&v[ix[0]]/1000>r.duration&&v[ix[0]]/1000<=t).map(v=>[v[ix[0]]/1000,...ix.slice(1).map(i=>v[i]),r.resetCount||0]);points.push(...extra);if(points.at(-1)?.[0]===t)points.pop();}tail=tail||points.at(-1)||r.points.at(-1);points.push([t,...tail.slice(1)]);return {...r,estimated:false,duration:t,points,finishMethod:'Confirmed official time'};}
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
  if(m?.type==='dd-bvr-driver-name'){

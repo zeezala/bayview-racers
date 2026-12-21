@@ -77,7 +77,7 @@ def scenario(browser, ref, case, gear=1):
     if case=='cancel':
         p.keyboard.press("Enter")
     if case=='valid':
-        p.locator('#deadfall-ready-status #heading').filter(has_text='READY FOR').wait_for()
+        p.locator('#bvr-ready-status #heading').filter(has_text='READY FOR').wait_for()
     p.evaluate("""test=>{
       const go=test==='short'?2600:5300;
       if(test==='late'||test==='delayed')tick(go,0,0);
@@ -129,11 +129,11 @@ def rejoin(browser, ref, case):
         go=join+duration+200
         p.evaluate("([t,ms])=>hold(t,ms)",[join+100,duration])
         if case=="short":
-            p.locator('#deadfall-ready-status #heading').filter(has_text='JOINING').wait_for()
+            p.locator('#bvr-ready-status #heading').filter(has_text='JOINING').wait_for()
         p.evaluate("t=>{tick(t,0,1);tick(t+100,0,1);tick(t+1000,0,1)}",go)
         if case=="short":
             assert p.evaluate("[starts,saved]")==[[],[]],p.evaluate("starts")
-            assert p.locator('#deadfall-ready-status').is_hidden()
+            assert p.locator('#bvr-ready-status').is_hidden()
             assert p.evaluate("historyDD.some(([k])=>k==='auto-join-short-rejoin')")
             # No delayed GO or permanent veto. A fresh ordinary join works.
             p.evaluate("tick(8000,0)")

@@ -15,6 +15,6 @@ const fields=['mass','rating','topSpeed','power','rearShare','gears','reverseRat
 function info(m){if(!m||typeof m!=='object')return null;const out={carModel:text(m.carModel,48),carKey:n(m.carKey),name:text(m.name),drivetrain:text(m.drivetrain,8)};for(const k of fields)out[k]=n(m[k]);for(const k of ['gearRatios','finalDrive'])out[k]=Array.isArray(m[k])?m[k].slice(0,20).map(n):null;out.curve=m.curve&&typeof m.curve==='object'?{rpm:Array.isArray(m.curve.rpm)?m.curve.rpm.slice(0,20).map(n):null,torque:Array.isArray(m.curve.torque)?m.curve.torque.slice(0,20).map(n):null}:null;return out;}
 function append(row,m){return [...row,...extra.map(x=>x[1](m))];}
 function validate(rows,cols){return Array.isArray(rows)&&rows.length<=60000&&Array.isArray(cols)&&[base,columns].some(c=>c.length===cols.length&&c.every((v,i)=>cols[i]===v))&&rows.every(p=>Array.isArray(p)&&p.length===cols.length&&p.every((v,i)=>v===null||Number.isFinite(v)||(strings.has(cols[i])&&typeof v==='string'&&v.length<=80)));}
-const version=globalThis.chrome?.runtime?.getManifest?.()?.version || '1.0.1';
+const version=globalThis.chrome?.runtime?.getManifest?.()?.version || '1.0.2';
 const api={base,columns,append,info,validate,version};if(typeof module!=='undefined')module.exports=api;else root.DDFeed=api;
 })(globalThis);

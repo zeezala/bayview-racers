@@ -55,7 +55,7 @@ def replay(browser, trace, options):
             const seconds=(s.seconds%60).toFixed(1).padStart(4,'0');
             return 'Highway race '+Math.floor(s.seconds/60)+':'+seconds;
           }
-          const popup=document.querySelector('#deadfall-highway-status');
+          const popup=document.querySelector('#bvr-highway-status');
           let i=0, ctx={};
           for(const row of rows){
             const [ms,time,frame,x,y,z,speed,rpm,gear,throttle,brake,airborne,resets,impacts,track,

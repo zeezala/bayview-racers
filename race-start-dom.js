@@ -245,7 +245,7 @@ function watch(doc,callback,clock=()=>performance.now(),report=null,parser=panel
  const rejected=new Map(),terminal=new WeakSet();
  let lastReport='',budgetReached=false;
  let active=true,lastKey=null;const candidates=new Set(),rootEl=doc.body||doc.documentElement;
- const excluded=el=>!!el.closest('[id^="deadfall-"],script,style,template,noscript,iframe,input,textarea,select,button,[contenteditable="true"],[role="log"],[role="textbox"]');
+ const excluded=el=>!!el.closest('[id^="bvr-"],[id^="deadfall-"],script,style,template,noscript,iframe,input,textarea,select,button,[contenteditable="true"],[role="log"],[role="textbox"]');
  function visible(el){if(!el.isConnected||!el.getClientRects().length||excluded(el))return false;for(let p=el;p&&p!==doc.documentElement;p=p.parentElement){if(p.hidden||p.getAttribute('aria-hidden')==='true')return false;const s=doc.defaultView.getComputedStyle(p);if(s.visibility==='hidden'||s.display==='none'||s.opacity==='0')return false;}return true;}
  // Index only small elements containing a race heading. Keep malformed and
  // hidden panels in the index too: the next change may complete the panel.

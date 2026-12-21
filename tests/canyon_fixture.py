@@ -19,6 +19,8 @@ def setup_canyon(browser, ref, eco=False):
         Element.prototype.attachShadow=function(o){return attach.call(this,{...o,mode:'open'})};
         const prefs={...(typeof eco==='object'?eco:{ddEcoDelta:eco}),ddDriverName:'Regression',ddSetupGuideDone:true};
         window.calls=[];window.saved=[];window.historyDD=[];window.shareFlags=[];window.starts=[];window.writes=[];
+        const listeners=new Set();
+        window.storageChange=changes=>listeners.forEach(listener=>listener(changes,'local'));
         window.chrome={
           runtime:{id:'test',getURL:x=>'http://127.0.0.1/'+x,sendMessage:async m=>{
             calls.push(m.type);
@@ -29,7 +31,7 @@ def setup_canyon(browser, ref, eco=False):
             return {ok:true};
           },onMessage:{addListener(){},removeListener(){}}},
           storage:{local:{get:async()=>prefs,set:async o=>{writes.push(...Object.keys(o));Object.assign(prefs,o)}},
-                   onChanged:{addListener(){},removeListener(){}}}
+                   onChanged:{addListener(fn){listeners.add(fn)},removeListener(fn){listeners.delete(fn)}}}
         };
         let now=1000;
         Object.defineProperty(performance,'now',{value:()=>now});

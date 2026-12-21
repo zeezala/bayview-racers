@@ -154,7 +154,7 @@ def replay(browser,direction):
           msg({nfsu2:'feed-ready',overlay:el.id});
           window.now+=80;tick(0,35);camera();
         }""")
-        page.wait_for_function("original.parentElement===document.querySelector('#deadfall-run-analysis').parentElement&&original.width===640")
+        page.wait_for_function("original.parentElement===document.querySelector('#bvr-run-analysis').parentElement&&original.width===640")
         assert page.evaluate("document.querySelector('#race-layer canvas')===original&&!layer()")
         page.evaluate("msg({nfsu2:'feed-ready',overlay:'ext-overlay'});window.now+=80;tick(0,35);camera()")
         page.wait_for_function("layer()===original&&original.width===1280")

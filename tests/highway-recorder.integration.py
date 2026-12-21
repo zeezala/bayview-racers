@@ -15,8 +15,8 @@ with sync_playwright() as pw:
  print('all scripts loaded',flush=True);p.wait_for_timeout(200);p.evaluate('emit()');p.wait_for_timeout(80)
  for n,txt in [(1000,'Highway race 17 players Starts in 17 s Ghost cars: Always 9'),(18000,'Highway race 23 players Get ready Ghost cars: Always 9'),(23000,'Highway race 0:00.0'),(25000,'Highway race 0:02.0'),(27300,'Highway race 0:04.3')]:
   p.evaluate('([n,t])=>{setClock(n);document.getElementById("gamepanel").innerHTML=t.split(/(?=Starts in|Get ready|Ghost cars|0:0)/).map(x=>"<div>"+x+"</div>").join("");emit()}',[n,txt]);p.wait_for_timeout(70)
-  print(n,p.evaluate("document.getElementById('deadfall-highway-status')?.style.display"),p.evaluate('window._calls'),flush=True)
- print('events',p.evaluate('_events'),'errors',errors,flush=True);assert p.evaluate('_events').count('highway-go')==1;assert 'dd-highway-reference' in p.evaluate('window._calls');assert p.evaluate("document.getElementById('deadfall-highway-status')?.style.display")=='block';assert not errors
+  print(n,p.evaluate("document.getElementById('bvr-highway-status')?.style.display"),p.evaluate('window._calls'),flush=True)
+ print('events',p.evaluate('_events'),'errors',errors,flush=True);assert p.evaluate('_events').count('highway-go')==1;assert 'dd-highway-reference' in p.evaluate('window._calls');assert p.evaluate("document.getElementById('bvr-highway-status')?.style.display")=='block';assert not errors
  # Reuse the production recorder and keyboard path. Each attempt starts with a fresh car.
  result=p.evaluate('''async()=>{
    let t=30000;

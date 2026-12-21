@@ -113,7 +113,7 @@ init=r"""([data,ref,cfg,version])=>{
    const vals=[0,1,2].map(j=>stat(times.map(t=>t[j])));
    const canvas=document.querySelector('[data-bvr-racing-line]');
    return {vals,draws,bar,vis:canvas&&!canvas.hidden,width:canvas?.width,
-    delta:getComputedStyle(document.getElementById('deadfall-live-delta-hud')).display};
+    delta:getComputedStyle(document.getElementById('bvr-live-delta-hud')).display};
  };
 }"""
 def prepare(browser,key,v,cfg,idx=0,width=1920):

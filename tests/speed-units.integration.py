@@ -53,7 +53,7 @@ with TemporaryDirectory() as temp, sync_playwright() as pw:
     game.on('console', lambda m: errors.append(m.text)
             if m.type=='error' and '[Bayview Racers]' in m.text else None)
     game.goto('https://nfsu2.xyz/')
-    game.wait_for_selector('#deadfall-delta-recorder',state='attached')
+    game.wait_for_selector('#bvr-delta-recorder',state='attached')
     game.evaluate("""()=>{
       window.car='COROLLA';let frame=0;
       setInterval(()=>window.postMessage({nfsu2:'car',track:7007,carModel:car,carKey:car==='COROLLA'?1:2,

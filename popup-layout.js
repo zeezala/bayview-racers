@@ -11,7 +11,7 @@ const raceSlots=new Map();
 function racePanel(host,handle){
  const frame=handle.closest('section');
  if(!frame)return;
- const key=host.id==='deadfall-highway-status'?'highway':'canyon';
+ const key=host.id==='bvr-highway-status'?'highway':'canyon';
  const style=document.createElement('style');
  style.textContent=`
   section:has(>#bvr-records){box-sizing:border-box;width:min(clamp(326px,23vw,440px),100vw - 12px);min-width:0}

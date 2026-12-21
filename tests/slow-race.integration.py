@@ -66,7 +66,7 @@ def replay(browser, ref, highway, scenario):
         if scenario != "unjoined":
             # A reference really is loaded. A first lap with no comparison
             # would incorrectly pass the old +45 s guard as well.
-            assert page.locator('#deadfall-live-delta-hud').is_visible(), page.evaluate("outcome()")
+            assert page.locator('#bvr-live-delta-hud').is_visible(), page.evaluate("outcome()")
         page.evaluate("""async ([scenario,limit])=>{
           let lastTick=0,hiddenAt=null;
           for(const pt of path.slice(1)){

@@ -76,7 +76,7 @@ on(window,'message',e=>{
 on(document,'fullscreenchange',refreshOverlay);
 // Deliberate user action; no Chrome API required after invalidation.
 function notice(data){
- const host=document.createElement('div');host.id='deadfall-reload-notice';const root=host.attachShadow({mode:'closed'});
+ const host=document.createElement('div');host.id='bvr-reload-notice';const root=host.attachShadow({mode:'closed'});
  host.style.cssText='position:fixed;top:12px;left:12px;z-index:2147483647;pointer-events:auto';
  const panel=document.createElement('div');panel.style.cssText='background:#18212d;color:#eef3fa;border:1px solid #6c849d;border-radius:8px;padding:12px;max-width:340px;font:13px/1.5 system-ui;box-shadow:0 4px 20px #0008';root.append(panel);
  const title=document.createElement('strong');title.textContent='Bayview Racers · Reload required';panel.append(title);

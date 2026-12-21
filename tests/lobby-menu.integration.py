@@ -9,7 +9,7 @@ def check(browser, ref, route, cases):
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     rows = page.evaluate("""async ([route,cases])=>{
       const highway=route==='highway', track=highway?4000:7007;
-      const hud=document.getElementById(highway?'deadfall-highway-status':'deadfall-ready-status');
+      const hud=document.getElementById(highway?'bvr-highway-status':'bvr-ready-status');
       const box=document.getElementById('gamepanel');
       const visible=()=>getComputedStyle(hud).display!=='none';
       const show=async(t,text)=>{
