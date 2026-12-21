@@ -1,4 +1,4 @@
-# 0.12.51.1 hotfix — current release
+# 0.12.51.1 hotfix
 
 0.12.51.1 — Highway detection hotfix / popup previews / compact setup
 Base: 0.12.51 community beta, no minimap. Four-part manifest version for safe upgrade.
@@ -105,7 +105,7 @@ Testing: Node production regression suite for panel/fallback/termination, 40 del
 
 # 0.12.46 update
 
-Current release 0.12.46. Delta number deadband retired; valid zero/sub-threshold values always displayed when text enabled. Diagnostic notification guarded.
+Archived release 0.12.46. Delta number deadband retired; valid zero/sub-threshold values always displayed when text enabled. Diagnostic notification guarded.
 
 # Current hotfix — 0.12.45
 
@@ -126,17 +126,17 @@ Current release 0.12.46. Delta number deadband retired; valid zero/sub-threshold
 
 # v0.12.43 update
 
-Current build v0.12.43, base 0.12.42. User identified visible YOU'RE IN and Canyon timer 4–1/START. Actual v0.12.42 false start on refused join reproduced; unsafe first-gear shortcut removed. User requests multi-signal fail-safe. Game doc requires feeds only; experimental UI mode explicitly gated, off by default. Keep 0.12.5 deferred.
+Archived build v0.12.43, base 0.12.42. User identified visible YOU'RE IN and Canyon timer 4–1/START. Actual v0.12.42 false start on refused join reproduced; unsafe first-gear shortcut removed. User requests multi-signal fail-safe. Game doc requires feeds only; experimental UI mode explicitly gated, off by default. Keep 0.12.5 deferred.
 
 ---
 
 # v0.12.42 update
 
-Current version 0.12.42, based on 0.12.41. Stability first; 0.12.5 deferred. User reported READY without split bar and another tester +40 s after rejoin. Actual missed-start confirmed first gear lock and repeated lobby toggles.
+Archived version 0.12.42, based on 0.12.41. Stability first; 0.12.5 deferred. User reported READY without split bar and another tester +40 s after rejoin. Actual missed-start confirmed first gear lock and repeated lobby toggles.
 
 ---
 
-# Deadfall Delta — project context
+# Bayview Racers — project context
 
 Current owner-test branch: v0.12.41 based on v0.12.4. v0.12.5 minimap is separate and intentionally not included. Priority is diagnosing intermittent missed starts before UI expansion.
 
@@ -154,4 +154,4 @@ Speed and gear HUD, automatic shift advice from actual car-info/torque curves an
 
 v0.12.2 focuses on Rev Meter visibility, Settings recovery and preview sizing, adding Rev Meter setup, and visual comparison readability. The previously delivered 0.12.1 already contains glow/outline, upper-left stopwatch launchers and integrity digest groundwork. Do not duplicate or redesign them unnecessarily.
 
-Current build: 0.12.4, lifecycle-only hotfix on 0.12.3. Preset library, synchronized colors, fixed Speed/Gear anchors, active-race Settings and interactive analysis-map fixes are current scope. Native holographic minimap is a concept only, not a feature.
+Archived build: 0.12.4, lifecycle-only hotfix on 0.12.3. Preset library, synchronized colors, fixed Speed/Gear anchors, active-race Settings and interactive analysis-map fixes are current scope. Native holographic minimap is a concept only, not a feature.

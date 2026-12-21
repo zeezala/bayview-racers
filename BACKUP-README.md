@@ -1,4 +1,4 @@
-# Deadfall Delta 0.10.6 — backup & restore
+# Bayview Racers | Backup and restore (version 0.10.6)
 
 ## Updating
 Keep the original unpacked extension folder and its Chrome extension ID. Copy the new files over that folder, reload the extension in chrome://extensions, and reload the game. Do not remove the extension first. Existing IndexedDB data is migrated in place (version 1 to 2); existing run IDs and settings are retained.
@@ -62,7 +62,7 @@ Enter and idle RPM alone no longer display the timing HUD. A fresh Deadfall UI t
 Dashboard and in-game Run Analysis now use the same local crash detector (contact counter increase plus a measured speed loss of at least 10 km/h within 200 ms, excluding reset transitions). Counts represent grouped crash events rather than raw contacts. Previously saved runs are recomputed when opened; raw telemetry and backup format remain unchanged. Missing speed/contact telemetry is marked unavailable. These events are not confirmed wall hits.
 
 ## v0.10.18 — clean benchmark capture build
-Install in a **new folder** with the existing Deadfall Delta extension disabled (not removed). A fresh extension ID starts with empty My Runs and Imported Runs, no personal records, no selected comparison and no driver profile. This package never seeds historic runs. Updating an existing installation does not erase its local database. Use your existing extension folder again later and re-enable it to recover your own history and preferences.
+Install in a **new folder** with the existing Bayview Racers extension disabled (not removed). A fresh extension ID starts with empty My Runs and Imported Runs, no personal records, no selected comparison and no driver profile. This package never seeds historic runs. Updating an existing installation does not erase its local database. Use your existing extension folder again later and re-enable it to recover your own history and preferences.
 
 The original fixed 5 sectors per direction and all 68 downhill / 69 uphill minisectors are preserved as geometry only. Historic run paths, recorded times and obsolete track editor assets are not distributed. No reference is available during the first run; the neutral timing engine still records the run. The ordinary first run automatically records its position/speed points and 28-column telemetry from GO until finish (up to approximately 50 Hz); diagnostics are not required for this. A separate diagnostic recording from before Enter until after results is useful for developing countdown/launch detection. RaceTime/progress can be zero in this external free-roam event, even when present.
 

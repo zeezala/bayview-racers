@@ -17,7 +17,7 @@ VERIFICATION
 
 ---
 
-# 0.12.51.1 hotfix — current release
+# 0.12.51.1 hotfix
 
 0.12.51.1 — Highway detection hotfix / popup previews / compact setup
 Base: 0.12.51 community beta, no minimap. Four-part manifest version for safe upgrade.

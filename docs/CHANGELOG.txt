@@ -1,5 +1,5 @@
-DEADFALL DELTA — CHANGELOG
-Current build: 0.12.51.2
+Bayview Racers — CHANGELOG
+Archived build: 0.12.51.2
 Last updated: 2026-12-16
 
 Maintenance: keep this single cumulative TXT file. For each new build, prepend the build number, base version, fixes, changes, additions, and verification/known limitations. Preserve all earlier entries. Do not mark planned changes as released. Include the updated file in future release ZIPs (docs/CHANGELOG.txt) and provide the standalone copy.

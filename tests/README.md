@@ -1,16 +1,20 @@
+# Bayview Racers | Archiv testů
+
+Postupy níže popisují starší vývojové verze. Některé kontroly vyžadují původní historii, diagnostiku nebo nástroje mimo veřejný repozitář.
+
 # DD-088 až DD-091 | Highway a export
 
-Z deadfall-delta spustit python -B tests/highway-recorder.integration.py a python -B tests/highway-finish.integration.py. Druhý skript bez argumentů používá simulovaný dojezd. První argument je volitelná soukromá složka se čtyřmi diagnostikami z 15. prosince a souborem deadfall-diagnostic-2026-12-17T02-29-37-652Z.json. Druhý volitelný argument je cesta k rozbalené QA verzi. Vstupy zůstávají mimo projekt, komunikace se serverem je simulovaná.
+Z kořene repozitáře spustit python -B tests/highway-recorder.integration.py a python -B tests/highway-finish.integration.py. Druhý skript bez argumentů používá simulovaný dojezd. První argument je volitelná soukromá složka se čtyřmi diagnostikami z 15. prosince a souborem deadfall-diagnostic-2026-12-17T02-29-37-652Z.json. Druhý volitelný argument je cesta k rozbalené QA verzi. Vstupy zůstávají mimo projekt, komunikace se serverem je simulovaná.
 
 Při přehrání se čekání a Get ready doplní podle snímků majitele. Původní rozšíření zaznamenalo až nulu hodin a jejich zánik. Průběžné zobrazení hodin je simulované, pohyb auta a čas počátku jsou z diagnostiky. Vyžadovat jediný start a uložení, 1:15,56 při zobrazení na setiny, trace bez sektorů s šestým polem pro NOS a shodu ručního i automatického sdílení. Šest starších průjezdů prověřuje geometrii bez potvrzení přesnosti. Před veřejným vydáním ověřit další dojezd nezávislým časem hry. Pro stažení obou typů JSON použít tools/check_beta_extension.py v kořeni studia.
 
 # DD-066 | Záložní rozpoznání startu
 
-Z deadfall-delta spustit python -B tests/canyon-fallback.integration.py a python -B tests/panel-performance.integration.py 0940b18. Zvlášť spustit druhý příkaz s dalším argumentem, cestou do soukromé složky se čtyřmi diagnostikami. Případ 04:35:34 musí být bez GO, uložení a delty i při porovnání s verzí, která dříve spustila falešný start. Ostatní tři záznamy musejí zachovat jediný GO a přesně shodné výsledky. Test vrací chybu při odchylce. Původní záznamy neukládat do projektu.
+Z kořene repozitáře spustit python -B tests/canyon-fallback.integration.py a python -B tests/panel-performance.integration.py 0940b18. Zvlášť spustit druhý příkaz s dalším argumentem, cestou do soukromé složky se čtyřmi diagnostikami. Případ 04:35:34 musí být bez GO, uložení a delty i při porovnání s verzí, která dříve spustila falešný start. Ostatní tři záznamy musejí zachovat jediný GO a přesně shodné výsledky. Test vrací chybu při odchylce. Původní záznamy neukládat do projektu.
 
 # DD-064 | Výkon za závodu
 
-Z adresáře deadfall-delta spusť python -B tests/panel-performance.integration.py 08f43d7 pro srovnání čtyř upravovaných souborů s původním stavem. Bez revize proběhne kontrola opakovatelnosti aktuální verze. Test používá 400 prvků, z nich 12 mění text, třídu a styl v každé ze 360 dávek, 150 řádků chatu a 10 aktualizací hodin. Měří čas v obsluze změn a časovačích s virtuálním plánováním. Ověřuje také lokalizaci, nejednoznačnost, výměnu panelu, průjezdy a hodnoty delty v obou režimech.
+Z kořene repozitáře spusť python -B tests/panel-performance.integration.py 08f43d7 pro srovnání čtyř upravovaných souborů s původním stavem. Bez revize proběhne kontrola opakovatelnosti aktuální verze. Test používá 400 prvků, z nich 12 mění text, třídu a styl v každé ze 360 dávek, 150 řádků chatu a 10 aktualizací hodin. Měří čas v obsluze změn a časovačích s virtuálním plánováním. Ověřuje také lokalizaci, nejednoznačnost, výměnu panelu, průjezdy a hodnoty delty v obou režimech.
 
 Druhým argumentem za revizí může být složka se čtyřmi soukromými diagnostikami z 13. a 14. prosince. Tato varianta provede místo zátěžového testu porovnání přehrání telemetrie bez panelu. Nepřidávat soubory do Gitu. Shoda s výchozí verzí neprokazuje správnost každého historického startu. Viz docs/TESTING.md.
 
@@ -46,7 +50,7 @@ Run `node tests/race-start-dom.test.cjs` from the extension directory. Pure synt
 
 ## DD-002 • Playwright na Windows 10
 
-Ověřeno na Pythonu 3.14.6 s Playwrightem 1.66.0 a instalovaným Chrome. V kořeni studia lze prostředí obnovit pomocí `python -m venv .venv` a `.\.venv\Scripts\python.exe -m pip install playwright==1.66.0`. Pro opakované spuštění z deadfall-delta v PowerShellu stačí následující příkazy.
+Ověřeno na Pythonu 3.14.6 s Playwrightem 1.66.0 a instalovaným Chrome. V kořeni studia lze prostředí obnovit pomocí `python -m venv .venv` a `.\.venv\Scripts\python.exe -m pip install playwright==1.66.0`. Pro opakované spuštění z kořene repozitáře v PowerShellu stačí následující příkazy.
 
 ```powershell
 ..\.venv\Scripts\python.exe -B tests/highway-delta.integration.py

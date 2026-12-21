@@ -1,6 +1,6 @@
 """Offline observer workload and exact comparison against a Git revision.
 
-Run from deadfall-delta with the pre-change commit as optional argument.
+Run from the extension root with the pre-change commit as optional argument.
 Times are callback CPU proxies, never an estimate of game FPS.
 """
 import json

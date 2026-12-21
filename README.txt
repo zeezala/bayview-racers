@@ -1,4 +1,7 @@
-# 0.12.51.2 hotfix — current release
+Bayview Racers | Archived release notes
+For current installation instructions, see README.md.
+
+# 0.12.51.2 hotfix
 
 0.12.51.2 — Highway Live Delta / popup font isolation
 Base: 0.12.51.1, no minimap.
@@ -136,7 +139,7 @@ Testing: Node production regression suite for panel/fallback/termination, 40 del
 - Isolated Chromium on about:blank, production code with mock Chrome IPC and test clock: reproduced 0.12.44 text-only disappearance at -0.04 and 0, recovered at +0.45; same values in 0.12.45 visible throughout, including unmatched dash. Linked/detached text-only, graphical-only, combined, both intentionally hidden passed. No page errors. Node production-paint test covers 40 render states and stale hidden flags. Existing race-start DOM pure tests pass. Real Uphill replay in default mode 131.55386077603274s, one mocked save, 5833 points/5858 telemetry samples, editor Record/Export/Stop/Report passed; experimental mode with synthetic panel 131.55388077603274s, one mocked save, no hidden graphical bar sampled during running. Actual rejected join trace with synthetic empty panel: no start/save. No game installation, live HTML, or full Kasme start trace tested. Original 31-run JPTTK backup check and cleaner exact settings and rows, not real IDB restore.
 - No changes to timing engine, race-start-dom.js, join-input, geometry, reference files, background, run-db, backup, lifecycle, HUD editor or post-run. No live guarantee; verify with Kasme's actual preset and new diagnostics. Experiment remains opt-in and requires game operator permission.
 
-DEADFALL DELTA — v0.12.44 COMMUNITY BETA (TEST BUILD)
+Bayview Racers — v0.12.44 COMMUNITY BETA (TEST BUILD)
 
 NEW IN 0.12.44
 Experimental Canyon race panel mode now recognizes the owner-reported Starts in / Get ready / near-zero live clock sequence. Fresh waiting panel, near-zero running clock and valid Deadfall car-feed telemetry are mandatory; terminal countdown evidence corroborates start. No physics-only fallback. Photo/drone mode suspends pending start and restores READY on fresh waiting/ready evidence, never from a stale live clock. Delta Bar has a stronger neutral track at GO and while reference is unmatched; invalid delta remains a dash. Existing hide/opacity settings are respected. Settings > Diagnostics > Race start detector enables experimental mode for this page session ONLY with game-operator permission: the published API explicitly limits extensions to the official feeds. Default remains the v11 neutral-lock heuristic. Actual live panel selectors/timing are unverified. v0.12.5 not included.
@@ -144,12 +147,12 @@ Experimental Canyon race panel mode now recognizes the owner-reported Starts in 
 UPDATE AN EXISTING INSTALLATION
 1. Export a Full Backup in your current version before replacing files.
 2. Close the game and Database tabs. Extract ALL files into the SAME extension directory, replacing existing files. Do not remove the extension or change its path.
-3. Open chrome://extensions/ (or edge://extensions/), reload Deadfall Delta, then refresh the game.
+3. Open chrome://extensions/ (or edge://extensions/), reload Bayview Racers, then refresh the game.
 4. Open Database from the extension icon. Check previous lap totals and PBs. Backup & data tools opens the original backup/import/storage tools.
 5. Test a complete Downhill and Uphill before sharing this beta. See TEST-REPORT.txt for the verification limits.
 
 NEW INSTALLATION
-Extract the extension folder to a permanent location. Enable Developer mode on the extensions page, select Load unpacked, and choose the folder containing manifest.json. Disable any other Deadfall Delta version. Visit https://nfsu2.xyz/#play. The first-use HUD Setup Guide appears when the car is ready and no race is active. Set a driver name via the existing profile/data tools. Database has a separate interactive guide; demo results are never added to your actual records.
+Extract the extension folder to a permanent location. Enable Developer mode on the extensions page, select Load unpacked, and choose the folder containing manifest.json. Disable any other Bayview Racers version. Visit https://nfsu2.xyz/#play. The first-use HUD Setup Guide appears when the car is ready and no race is active. Set a driver name via the existing profile/data tools. Database has a separate interactive guide; demo results are never added to your actual records.
 
 RACING
 Join normally with Enter, ArrowUp or standard controller D-pad UP. The default detector infers the external race from the official read-only telemetry with the original v11 neutral guard; Joining is provisional. The experimental mode requires fresh visible confirmation and corroborated GO. See NEW IN 0.12.44 above. Neither mode has an authoritative server timestamp for the external event. Finish times retain the +0.01 s calibration, applied once. A completed lap saves automatically, without manual confirmation. Reset runs may be recorded but are excluded from records. Press F (configurable) or click the Run Analysis popup within 45 seconds. If analysis is still open 50 seconds after the finish, a heuristic reminder suggests checking the lobby; this is not a server countdown.

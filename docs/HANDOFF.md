@@ -23,7 +23,7 @@ VERIFICATION
 
 ---
 
-# 0.12.51.1 hotfix — current release
+# 0.12.51.1 hotfix
 
 0.12.51.1 — Highway detection hotfix / popup previews / compact setup
 Base: 0.12.51 community beta, no minimap. Four-part manifest version for safe upgrade.
@@ -151,19 +151,19 @@ Base 0.12.45; release 0.12.46. Do not mix with 0.12.5. No timing engine/detector
 
 # v0.12.43 update
 
-Current build v0.12.43 from 0.12.42, NOT 0.12.5. Read TESTING and KNOWN_BUGS. Default mode restored v11 neutral guard. For experimental DOM validation, first obtain explicit game-operator permission; then test actual visible labels, cancellation, rejoin, GO timestamp and both full directions. Export Report missed start immediately for missing/false GO. Do not change timing/autosave for UI detection without replay.
+Archived build v0.12.43 from 0.12.42, NOT 0.12.5. Read TESTING and KNOWN_BUGS. Default mode restored v11 neutral guard. For experimental DOM validation, first obtain explicit game-operator permission; then test actual visible labels, cancellation, rejoin, GO timestamp and both full directions. Export Report missed start immediately for missing/false GO. Do not change timing/autosave for UI detection without replay.
 
 ---
 
 # v0.12.42 update
 
-Current build 0.12.42 (base 0.12.41, NOT 0.12.5). Read TESTING first. Owner to test both full directions and Kasme rejoin; export Report missed start immediately if issue. Do not change working timing, data, or visuals for unrelated fixes. Older handoff sections below historical.
+Archived build 0.12.42 (base 0.12.41, NOT 0.12.5). Read TESTING first. Owner to test both full directions and Kasme rejoin; export Report missed start immediately if issue. Do not change working timing, data, or visuals for unrelated fixes. Older handoff sections below historical.
 
 ---
 
-# Start here — Deadfall Delta handoff
+# Start here — Bayview Racers handoff
 
-**Current build: v0.12.41, based on actual v0.12.4.** Owner reported intermittent missed auto-start and inaccessible diagnostics. Install same directory, reload, race normally. On missed start, open Settings → Diagnostics → Report missed start immediately, before refreshing or waiting 60 seconds. Send JSON for analysis. Manual Record/Stop/Export independent of timing; no detector threshold changes. 0.12.5 deferred. Actual game verification required.
+**Archived build: v0.12.41, based on actual v0.12.4.** Owner reported intermittent missed auto-start and inaccessible diagnostics. Install same directory, reload, race normally. On missed start, open Settings → Diagnostics → Report missed start immediately, before refreshing or waiting 60 seconds. Send JSON for analysis. Manual Record/Stop/Export independent of timing; no detector threshold changes. 0.12.5 deferred. Actual game verification required.
 
 Version: v0.12.4 lifecycle hotfix, based on actual v0.12.3 ZIP.
 

@@ -3,7 +3,7 @@
 - Canyon rozpozná odpočet, Get ready a hodiny i s přidaným řádkem Ghost cars.
 - Při Joining zůstávají čas, přepínače a jejich zkratky nedostupné až do potvrzení účasti.
 
-# 0.12.51.2 hotfix — current release
+# 0.12.51.2 hotfix
 
 0.12.51.2 — Highway Live Delta / popup font isolation
 Base: 0.12.51.1, no minimap.
