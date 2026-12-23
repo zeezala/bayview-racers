@@ -45,7 +45,7 @@ function course(r){
  return r.routeClass || (r.points&&root.DDRoute?.classify(r,true)) || 'unknown';
 }
 function clean(r){
- return r.source==='own'&&!r.failed&&!r.estimated&&!r.resetCount&&r.valid!==false&&
+ return r.source==='own'&&!r.pendingUntil&&!r.failed&&!r.estimated&&!r.resetCount&&r.valid!==false&&
   (r.finishMethod!=='Confirmed official time'||(!r.finishedAt&&r.direction!=='highway'))&&r.duration>0;
 }
 // Pass an already filtered pool (one car, direction and allowed route policy).

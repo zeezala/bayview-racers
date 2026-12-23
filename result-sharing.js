@@ -506,7 +506,7 @@ const DDShareDemo = (() => {
   function exclusion(row, item, policy) {
     if(row.resetCount || row.failed)return 'Reset or unfinished run';
     if(row.estimated || /Confirmed official/i.test(row.finish))return 'Estimated or manually confirmed time';
-    if(!DDRelease.accepts(policy,row.captureVersion))return 'Unsupported capture version';
+    if(!DDRelease.accepts(policy,row.captureVersion) || (policy?.uploadBuilds && !policy.uploadBuilds.includes(row.captureVersion)))return 'Unsupported capture version';
     if(!row.hasKey)return 'Missing car identifier';
     if(!DD1250Core.modelKey(row.carModel)&&!DD1250Core.modelKey(row.carName))return 'Unknown model · '+row.carModel;
     if(!row.integrity?.digest)return 'Original capture missing';
@@ -522,6 +522,28 @@ const DDShareDemo = (() => {
     return item?'Unsupported time or run ID':'Incomplete result';
   }
 
+  function skippedRun(row,reason) {
+    const key=modelKey(row.carModel,row.carName);
+    const carName=Object.hasOwn(DD1250Core.models,key)?DD1250Core.models[key]:DD1250Core.carName(row.carModel,row.carName);
+    return {runId:row.id,weekId:DDWeek.of(row),carName,course:row.demoCourse||row.direction,
+      timeMs:Math.round(row.duration*1000),reason,date:row.date};
+  }
+
+  function latestExclusions(excluded) {
+    excluded.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+    const latest=new Map();
+    for(const row of excluded){
+      const key=row.carName+'|'+row.course+'|'+row.weekId;
+      if(!latest.has(key))latest.set(key,row);
+    }
+    return [...latest.values()];
+  }
+
+  function matchesReceipt(item,receipt) {
+    return receipt && receiptWeek(receipt)===item.weekId && receipt.course===item.course &&
+      receipt.carKey===item.carKey && receipt.timeMs===item.timeMs;
+  }
+
   // Metadata is enough to order contenders, but a digest being present does
   // not mean the underlying capture still matches it. Verify only contenders
   // and reuse the result within this one scan, never across worker calls.
@@ -535,7 +557,7 @@ const DDShareDemo = (() => {
     return valid;
   }
 
-  async function bests(value, model, {newlySavedId, excluded, attempts, savedRows, checks=new Map()}={}) {
+  async function bests(value, model, {newlySavedId, excluded, explainHistory, attempts, savedRows, checks=new Map()}={}) {
     const selected = new Map();
     // Unknown internal IDs may still carry a recognized display name.
     const sameModel = model ? other => !DD1250Core.modelKey(other) || modelKey(other) === model : null;
@@ -551,17 +573,15 @@ const DDShareDemo = (() => {
          Math.round(row.duration*1000)>Math.round(current.duration*1000)))continue;
       // Private history (including archived beta results) may still be a
       // local PB. It cannot be promoted or block a new public submission.
-      if(value.privateRuns.has(row.id) || value.rejected.has(row.id))continue;
+      if(value.privateRuns.has(row.id) || value.rejected.has(row.id)){
+        if(explainHistory && excluded)excluded.push(skippedRun(row,value.rejected.has(row.id)?'Rejected by the leaderboard':'Already in private history'));
+        continue;
+      }
       const item = candidate(row);
       const previous = item && selected.get(slot(item));
       if(!attempts && previous && previous.timeMs<item.timeMs)continue;
       if (!item || (value.board && !eligible(item,value)) || !await intact(row,checks)) {
-        if(excluded){
-          const carKey=modelKey(row.carModel,row.carName);
-          const carName=Object.hasOwn(DD1250Core.models,carKey)?DD1250Core.models[carKey]:DD1250Core.carName(row.carModel,row.carName);
-          excluded.push({runId:row.id,weekId:DDWeek.of(row),carName,course:row.demoCourse||row.direction,timeMs:Math.round(row.duration*1000),
-            reason:checks.get(row.id)===false?'Original capture no longer matches':exclusion(row,item,value.policy),date:row.date});
-        }
+        if(excluded)excluded.push(skippedRun(row,checks.get(row.id)===false?'Original capture no longer matches':exclusion(row,item,value.policy)));
         continue;
       }
       if(attempts)attempts.push({...eligible(item,value),date:row.date});
@@ -914,15 +934,28 @@ const DDShareDemo = (() => {
     if(!value.board || !value.profile?.dev || !link)return {ok:false,error:'NOT_PAIRED'};
     const failure=e=>e.message==='NOT_PAIRED' || e.reason==='CLOCK_SKEW' || uploadPaused(e.message) ? e.message :
       e.message==='DRIVER_BLOCKED' ? 'BLOCKED' : 'OFFLINE';
-    let items, revision=value.revision, currentBests;
+    const items=[],excluded=[];
+    let alreadyShared=0,revision=value.revision,currentBests;
     try {
       const results=await serial(async()=>{
         const active=await state();
         if(active.profile?.link!==link)throw Error('NOT_PAIRED');
         return historyFor(value,{checkDriver:true});
       });
-      const known=new Set(results.map(r=>r.runId));
-      items=(await bests(value)).filter(item=>!known.has(item.runId) && item.timeMs<confirmedMs(value,item));
+      const known=new Map(results.map(r=>[r.runId,r]));
+      // Only a manual request needs explanations. Scan once and never infer
+      // success just because no eligible run remains to send.
+      for(const item of await bests(value,null,{excluded,explainHistory:true})){
+        const receipt=known.get(item.runId);
+        if(matchesReceipt(item,receipt) && receipt.active===true && !receipt.private && !receipt.rejected){
+          alreadyShared++;
+        }else if(receipt || item.timeMs>=confirmedMs(value,item)){
+          const reason=receipt ? (receipt.active===false?'Previously withdrawn':'Upload does not match this run') :
+            'An equal or faster time is already on the leaderboard';
+          const {runId,weekId,carName,course,timeMs}=item;
+          excluded.push({runId,weekId,carName,course,timeMs,reason});
+        }else items.push(item);
+      }
     } catch(e) { return {ok:false,error:failure(e)}; }
     const shared=[];
     let failed=0,error;
@@ -961,7 +994,7 @@ const DDShareDemo = (() => {
         }
       }
     }
-    return {ok:true,shared,failed,available:items.length,...(error?{error}:{})};
+    return {ok:true,shared,failed,available:items.length,alreadyShared,excluded:latestExclusions(excluded),...(error?{error}:{})};
   }
 
   const pendingBatches=new Map();
@@ -1001,24 +1034,17 @@ const DDShareDemo = (() => {
       const history = new Map(results.map(row => [row.runId, row]));
       for (const item of items) {
         const previous = history.get(item.runId);
-        if(previous && receiptWeek(previous)===item.weekId && previous.course===item.course &&
-            previous.carKey===item.carKey && previous.timeMs===item.timeMs){
+        if(matchesReceipt(item,previous)){
           item.shared = previous.active === true;
           item.withdrawn = previous.active === false;
           item.private = !!previous.private;
         }
       }
       const link = value.profile?.link;
-      excluded.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-      const latest=new Map();
-      for(const row of excluded){
-        const key=row.carName+'|'+row.course+'|'+row.weekId;
-        if(!latest.has(key))latest.set(key,row);
-      }
       const bestIds=new Set(items.map(item=>item.runId));
       const personal=attempts?.filter(item=>!bestIds.has(item.runId)&&!history.has(item.runId))
         .sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-      return {items,personal, excluded:[...latest.values()], board:true, link, nickname:value.profile?.nickname,dev:!!value.profile?.dev,
+      return {items,personal, excluded:latestExclusions(excluded), board:true, link, nickname:value.profile?.nickname,dev:!!value.profile?.dev,
         active:results.filter(row => row.active && !value.rejected.has(row.runId)).map(row=>({
           id:row.id,runId:row.runId,course:row.course,carKey:row.carKey,timeMs:row.timeMs,
           weekId:receiptWeek(row),private:!!row.private,hasTrace:!!row.hasTrace,link,dev:!!value.profile?.dev})), automatic:value.automatic};

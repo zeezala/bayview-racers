@@ -6,6 +6,7 @@ from playwright.sync_api import sync_playwright
 
 from browser_setup import launch_browser
 from canyon_fixture import read, setup_canyon
+from finish_storage import verify_finish, verify_interrupted
 
 GO = 17500
 # Use a fixed timestamp for comparing the uncorrected finish between replays.
@@ -35,7 +36,16 @@ def check_storage(browser, message, measured, *, resets=0):
     fixture["worker"]["install"](page)
     receipt, rows = page.evaluate("""async json=>{
         const m=JSON.parse(json);
-        const result=await call(m.type,m,true), all=await DDDB.list();
+        // Public builds require a linked profile for eligible runs.
+        mem.bvrSeason1Board={enabled:true,automatic:false,weeklyConsent:true,highwayConsent:true,
+            profile:{dev:true,nickname:'Tester',device:'H'.repeat(43),link:'test',owner:7}};
+        const local=fetch;
+        window.fetch=async (url,options)=>{
+            if(url==='https://bvracers.xyz/extension/results' && options.method==='GET')
+                return Response.json({owner:7,results:[]});
+            return local(url,options);
+        };
+        const result=await call(m.type,{...m,captureLink:'test'},true), all=await DDDB.list();
         return [result,all.map(({duration,estimated,carModel,carKey,resetCount})=>
             ({duration,estimated,carModel,carKey,resetCount}))];
     }""", message)
@@ -59,6 +69,7 @@ def replay(browser, ref, variant):
         window.captures=[];
         const send=chrome.runtime.sendMessage;
         chrome.runtime.sendMessage=async m=>{
+            if(m.type==='dd-finish-pending')window.checkpoint=m;
             if(m.type==='dd-save'){
                 window.toSave=m;
                 const {duration,direction,finishedAt,points,resetCount,estimated,telemetry,telemetryColumns}=m.run;
@@ -81,6 +92,13 @@ def replay(browser, ref, variant):
         };
     }""", [ORIGIN, GO, variant])
     page.keyboard.press("Enter")
+    if variant=="game":
+        page.evaluate("""seconds=>{
+            const raw=feed;
+            window.feed=(pt,brake,options)=>raw(pt,brake,{...options,events:{
+                resets:0,raceFinishes:performance.now()>go+(seconds+4.8)*1000?1:0,
+                finishTime:performance.now()>go+(seconds+4.8)*1000?seconds:0}});
+        }""",round(crossing(ref)-.02,3))
     page.evaluate("clock(1100);feed(pts[0]);clock(1350);feed(pts[0])")
     page.evaluate("""()=>{
         document.querySelector('#gamepanel').innerHTML='<div>Canyon race</div><div>20 players</div>'+
@@ -124,6 +142,13 @@ def replay(browser, ref, variant):
         assert page.evaluate("!saved.length"), "The recorder must wait for the last position sample"
     # Advance beyond the 600 ms fallback, keeping the last state in place.
     page.evaluate("at=>clock(go+at*1000)", expected + 1)
+    if variant=="game":
+        page.wait_for_function("!!window.checkpoint")
+        page.keyboard.press("f")
+        page.locator("#status").filter(has_text="Awaiting game time").wait_for(state="visible",timeout=3000)
+        assert page.evaluate("!saved.length")
+        page.evaluate("at=>drive(pts.at(-1),at,true)",expected+4.91)
+        page.locator("#status").filter(has_text="Game time · Saved").wait_for(state="visible",timeout=3000)
     if variant != "car-before":
         page.wait_for_function("saved.length>0")
     page.wait_for_timeout(100)
@@ -131,6 +156,10 @@ def replay(browser, ref, variant):
         finishes:historyDD.filter(e=>e[0]==='live-finish').map(e=>e[1])})""")
     if variant in ("after", "missing"):
         check_storage(browser, page.evaluate("JSON.stringify(toSave)"), variant == "after")
+    if variant=="game":
+        verify_interrupted(browser,page.evaluate("JSON.stringify(checkpoint)"))
+        verify_finish(browser,page.evaluate("JSON.stringify(toSave)"),round(expected-.02,3),
+                      checkpoint=page.evaluate("JSON.stringify(checkpoint)"))
     if variant in ("reset-after", "car-after", "reset-before"):
         check_storage(browser, page.evaluate("JSON.stringify(toSave)"), True,
                       resets=int(variant == "reset-before"))
@@ -146,6 +175,9 @@ def replay(browser, ref, variant):
 
 def check(browser, ref):
     expected = crossing(ref)
+    game=replay(browser,ref,"game")
+    assert game["saved"]==[round(expected-.02,3)] and game["shareFlags"]==["panel-gate"],game
+    assert game["finishes"][0]["source"]=="finishTime",game
     for variant in ("silent", "after", "before", "far", "reset-after", "car-after"):
         data = replay(browser, ref, variant)
         result, = data["captures"]

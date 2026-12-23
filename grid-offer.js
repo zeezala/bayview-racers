@@ -30,10 +30,10 @@ function createGridOffer(life,link,safe){
       button:disabled{opacity:.6;cursor:default}[role=status]{color:#ffcf77;font-size:13px}
     </style>
     <section role="dialog" aria-labelledby="title" aria-describedby="scope later">
-      <header><b>BV<i>R</i></b> GRID COMPARISONS</header>
+      <header><b>BV<i>R</i></b> DATABASE COMPARISONS</header>
       <h2 id="title">Share telemetry at any position?</h2>
       <p id="scope"><strong></strong>, your full telemetry is currently available to other paired drivers only for weekly and all-time records.</p>
-      <p>Allow all paired drivers to compare against your full telemetry in Grid and Race Coach at any leaderboard position, including runs you already shared.</p>
+      <p>Allow all paired drivers to compare against your full telemetry in Database and Race Coach at any leaderboard position, including runs you already shared.</p>
       <small id="later">No additional runs will be uploaded. Choose Not now to keep your current settings. You can change this later in Website connection.</small>
       <footer><button id="defer">Not now</button><button id="allow">Allow all positions</button></footer>
       <p role="status" hidden></p>

@@ -19,7 +19,7 @@ const changed=()=>chrome.storage.local.set({ddRunRevision:crypto.randomUUID()});
 async function saveCapture(r,data,evidence,captureLink){const check=DeadfallTiming.sectors({...r,estimated:false},data.config.tracks[r.direction].gates);if(!check.complete||r.failed||!check.splits.every(t=>t>0))throw Error('Invalid capture sectors');r.splits=check.splits;
  return storeCapture(r,data,evidence,captureLink);
 }
-async function storeCapture(r,data,evidence,captureLink){
+async function storeCapture(r,data,evidence,captureLink,pendingUntil){
  // Only an original recorder save can acquire a marker, never a correction.
  if(evidence){
    try{
@@ -27,7 +27,8 @@ async function storeCapture(r,data,evidence,captureLink){
      if(course)r.demoCourse=course;
    }catch(e){console.warn('Sharing unavailable',e);}
  }
- r.integrity=await DDIntegrity.seal(r);const saved=await DDDB.saveLive(r,captureLink);if(saved.conflict||!saved.saved)throw Error('Run ID conflict');
+ r.integrity=await DDIntegrity.seal(r);const saved=await DDDB.saveLive(r,captureLink,pendingUntil);if(saved.conflict||!saved.saved)throw Error('Run ID conflict');
+ if(pendingUntil&&saved.changed)setTimeout(()=>changed().catch(console.warn),Math.max(0,pendingUntil-Date.now())+100);
  // A previously slow run may become the best eligible result in its own week.
  // Keep the entire history, including when a legacy cleanup preference is set.
  if(saved.changed)await changed();
@@ -88,7 +89,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
    return true;
  }
  if(m?.type==='open-timing'){openPage('database.html').then(()=>reply({ok:true})).catch(e=>reply({error:String(e.message||e)}));return true;}
- if(!['dd-leaderboard','dd-leaderboard-reference','dd-auto-retry-wake','dd-record-list','dd-record-read','dd-share-reference','dd-share-revoke-reference','dd-share-private','dd-share-analysis','dd-share-list','dd-share-available','dd-share-withdraw','dd-share-settings','dd-share-best','get-timing-data','dd-car-runs','dd-list','dd-save','dd-import','dd-assign','dd-select','dd-export','dd-detail','dd-delete','dd-post-analysis','dd-open-analysis','dd-storage','dd-confirm-estimate','dd-session-ref','dd-session-reset','dd-launch-history','dd-open-tools','dd-highway-save','dd-highway-reference','dd-racing-line','dd-highway-select'].includes(m?.type))return;
+ if(!['dd-leaderboard','dd-leaderboard-reference','dd-auto-retry-wake','dd-record-list','dd-record-read','dd-share-reference','dd-share-revoke-reference','dd-share-private','dd-share-analysis','dd-share-list','dd-share-available','dd-share-withdraw','dd-share-settings','dd-share-best','get-timing-data','dd-car-runs','dd-list','dd-finish-pending','dd-save','dd-import','dd-assign','dd-select','dd-export','dd-detail','dd-delete','dd-post-analysis','dd-open-analysis','dd-storage','dd-confirm-estimate','dd-session-ref','dd-session-reset','dd-launch-history','dd-open-tools','dd-highway-save','dd-highway-reference','dd-racing-line','dd-highway-select'].includes(m?.type))return;
  const dashboard=['dashboard.html','database.html'].some(p=>sender.url?.startsWith(chrome.runtime.getURL(p)));
  const game=sender.url?.startsWith('https://nfsu2.xyz/');const editor=sender.url===chrome.runtime.getURL('hud-editor.html')&&m.type==='dd-share-settings';
  if(!dashboard&&!game&&!editor)return;
@@ -127,12 +128,26 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
  case 'dd-list':{if(!dashboard)throw Error('Dashboard only');const meta=await DDDB.metadata(data.config);return {highwayRuns:meta.filter(r=>r.direction==='highway'),runs:[...meta.filter(r=>!defaults.has(r.id)&&r.direction!=='highway'),...Array.from(defaults.values(),defaultMetadata)],config:data.config,selected:(await chrome.storage.local.get('ddSelectedRefs')).ddSelectedRefs||{},nextRefs:Object.fromEntries(Object.entries(await sessionRefs()).map(([k,v])=>['deadfall|'+k,v]))};}
  case 'dd-save':if(!game)throw Error('Game only');if(m.run?.direction==='highway')throw Error('Use isolated Highway save');return DDShareDemo.serial(()=>saveCapture(DDDB.clean(m.run,'own'),data,
     m.run.failed===false&&m.run.estimated===false&&m.run.resetCount===0?m.shareCapture:null,m.captureLink));
+ case 'dd-finish-pending':{
+   if(!game)throw Error('Game only');
+   const r=DDDB.clean(m.run,'own');
+   if(r.estimated||r.failed||r.resetCount||DDRaceContext.timeSource(r)!=='Backup time')throw Error('Invalid gate');
+   if(r.direction==='highway'){
+    if(!DDHighway.measured(r,m.after))throw Error('Invalid Highway gate');
+   }else{
+    const check=DeadfallTiming.sectors(r,data.config.tracks[r.direction].gates);
+    if(!check.complete||!check.splits.every(t=>t>0))throw Error('Invalid capture sectors');
+    r.splits=check.splits;
+   }
+   const until=Date.now()+DDRaceContext.finishWait*1000;
+   return DDShareDemo.serial(()=>storeCapture(r,data,null,m.captureLink,until));
+ }
  case 'dd-highway-save':{
    if(!game||m.run?.direction!=='highway')throw Error('Highway capture only');
    const r=DDDB.clean(m.run,'own');
    if(r.failed||r.resetCount||!DDHighway.complete(r))throw Error('Incomplete Highway run');
    const evidence=m.run.failed===false&&m.run.estimated===false&&m.run.resetCount===0&&
-     DDHighway.measured(r,m.after)&&r.telemetry?.length?m.shareCapture:null;
+     DDHighway.measured(r,m.after,m.finishEvidence)&&r.telemetry?.length?m.shareCapture:null;
    return DDShareDemo.serial(()=>storeCapture(r,data,evidence,m.captureLink));
  }
  case 'dd-racing-line':{

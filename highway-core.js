@@ -31,14 +31,25 @@ function measureGate(a,b){
 }
 function measuredFinish(a,b){return measureGate(a,b)?.point??null;}
 // Validate a live capture independently of the more permissive legacy importer.
-function measured(run,after){
- if(run.estimated||run.failed||run.resetCount!==0||run.finishMethod!==finishMethod||
+function measured(run,after,evidence){
+ if(run.estimated||run.failed||run.resetCount!==0||
     run.startMethod!=='Highway HTML live clock'||!nearStart(run.points[0]?.slice(1,4))||
     !Array.isArray(after)||after.length!==7||!after.every(finite))return false;
  let k=0;
  for(const p of run.points.slice(0,-1))k=progress(k,p);
- const end=measuredFinish(run.points.at(-2),after);
- return k===5&&!!end&&Math.abs(end[0]-run.duration)<1e-6&&
+ // If the game clock is earlier, the last pre-gate sample can fall outside
+ // the scored trace. Keep that original bracket for independent validation.
+ const last=run.points.at(-2),before=evidence?.before??last;
+ if(!last||!Array.isArray(before)||before.length!==7||!before.every(finite))return false;
+ const end=measuredFinish(before,after);
+ if(!end||k!==5)return false;
+ if(evidence){
+  if(!DDRaceContext.validFinish(evidence,end[0])||evidence.seconds!==run.duration||
+     run.finishMethod!==DDRaceContext.gameMethod(end[0])||
+     (before[0]<run.duration&&!before.every((v,i)=>v===last[i])))return false;
+  end[0]=run.duration;
+ }else if(run.finishMethod!==finishMethod)return false;
+ return Math.abs(end[0]-run.duration)<1e-6&&
    end.every((v,i)=>Math.abs(run.points.at(-1)[i]-v)<1e-6);
 }
 // Historical imports may contain only the last position near the finish.

@@ -46,7 +46,8 @@ MOCK = """
             const missing = items.filter(x => !x.shared);
             const shared = window.partial ? missing.slice(0,1) : missing;
             shared.forEach(x => x.shared=true);
-            return {ok:true,shared:structuredClone(shared),failed:missing.length-shared.length,available:missing.length};
+            return {ok:true,shared:structuredClone(shared),failed:missing.length-shared.length,available:missing.length,
+                alreadyShared:items.length-missing.length,excluded:window.skipped||[]};
         }
         case 'dd-share-list':
             if(m.uploadsOnly){
@@ -255,6 +256,33 @@ def garage(page):
     expect(box.locator('.dd-best-row')).to_have_count(0)
     assert page.evaluate("shareCalls.every(m=>Object.keys(m).length===1 && m.type==='dd-share-available')")
     close.click()
+    page.evaluate("""()=>{
+        items[0].shared=false;
+        window.skipped=[{carName:'UNLISTEDMODEL',course:'downhill',timeMs:126500,weekId:2,
+          reason:'Unknown model · UNLISTEDMODEL <img src=x>'}];
+    }""")
+    launch.click()
+    expect(box).to_contain_text('1 run shared')
+    expect(box).to_contain_text('Toyota Corolla')
+    expect(box.locator('.dd-best-reason')).to_contain_text('Unknown model')
+    expect(box.locator('img')).to_have_count(0)
+    close.click()
+    for width in (1366,390,320):
+        page.set_viewport_size(dict(width=width,height=720))
+        launch.click()
+        expect(box).to_contain_text('No new times shared')
+        expect(box).not_to_contain_text('All available times shared')
+        expect(box).to_contain_text('UNLISTEDMODEL')
+        expect(box).to_contain_text('02:06.500')
+        expect(box).to_contain_text('Week 2')
+        assert box.evaluate('b=>b.scrollWidth<=b.clientWidth&&b.querySelector("#ddBestRows").scrollWidth<=b.querySelector("#ddBestRows").clientWidth')
+        close.click()
+    page.set_viewport_size(dict(width=1366,height=768))
+    page.evaluate('()=>{window.skipped=[];window.savedItems=items.splice(0)}')
+    launch.click()
+    expect(box).to_contain_text('No eligible times to share')
+    close.click()
+    page.evaluate('items.push(...savedItems)')
     print("PASS Grid bulk share, worker-only eligibility, repeat, double click, partial and offline errors")
 
 

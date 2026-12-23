@@ -24,6 +24,7 @@
 
   const courses = new Map([
     ['uphill', 'Deadfall · Uphill'],
+    ['downhill', 'Deadfall · Downhill'],
     ['downhill-no-jump', 'Deadfall · Downhill (no jump)'],
     ['downhill-with-jump', 'Deadfall · Downhill (with jump)'],
     ['highway', 'Highway Race']
@@ -68,11 +69,13 @@
         note.hidden = false;
         return;
       }
-      const {shared, failed, available} = answer;
+      const {shared, failed, available, alreadyShared, excluded=[]} = answer;
       const count = shared.length;
       heading.textContent = count ? count + (count === 1 ? ' run shared' : ' runs shared') :
-        failed || available ? 'No new uploads confirmed' : 'All available times shared';
-      for (const item of shared) {
+        failed || available ? 'No new uploads confirmed' :
+        excluded.length ? 'No new times shared' :
+        alreadyShared ? 'All available times shared' : 'No eligible times to share';
+      function addRow(item,skipped) {
         const row = document.createElement('div'), label = document.createElement('span');
         const time = document.createElement('b');
         row.className = 'dd-best-row';
@@ -82,9 +85,22 @@
           period.textContent = item.weekId ? 'Week ' + item.weekId : 'Week 0 (Beta)';
           label.append(period);
         }
-        time.textContent = format(item.timeMs);
+        time.textContent = Number.isSafeInteger(item.timeMs) && item.timeMs>0 ? format(item.timeMs) : '—';
         row.append(label, time);
+        if (skipped) {
+          const reason = document.createElement('span');
+          reason.className = 'dd-best-reason';
+          reason.textContent = item.reason;
+          row.append(reason);
+        }
         rows.append(row);
+      }
+      for (const item of shared) addRow(item,false);
+      if (excluded.length) {
+        const title = document.createElement('h3');
+        title.textContent = 'Not shared · latest per car, route and week';
+        rows.append(title);
+        for (const item of excluded) addRow(item,true);
       }
       if (failed) {
         note.textContent = failed + (failed === 1 ? ' run could' : ' runs could') +

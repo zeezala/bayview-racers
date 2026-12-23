@@ -109,7 +109,8 @@ def canyon(browser, ref):
     page.evaluate("""()=>{
         for (const pt of pts.slice(1)) {clock(17500+pt[0]*1000);feed(pt)}
         clock(17550+pts.at(-1)[0]*1000);feed(pts.at(-1));
-        clock(18500+pts.at(-1)[0]*1000);
+        // The stale previous raceFinishes never advances. Expire the result window.
+        clock(22700+pts.at(-1)[0]*1000);
     }""")
     verify(page, errors, ref['direction'])
 
@@ -140,6 +141,7 @@ def highway(browser, ref, offset):
         }
         clock(83010);await panel('');feed([0,-1191,-316,25,50],0);
         clock(83850);feed([0,-1191,-380,25,90],0);
+        clock(88200);
     }""")
     verify(page, errors, 'highway', offset)
 

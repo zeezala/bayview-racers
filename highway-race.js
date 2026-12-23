@@ -73,7 +73,7 @@ function install({life,rivals,advanceGridLock,latest,info,compact,blocked,driver
   const car=m.carModel,resets=m.events?.resets,confirmed=!!evidence.liveClock;
   if(typeof car!=='string'||!car.trim()){reset('car unavailable');return;}
   const source=confirmed?'Highway HTML live clock':'Guarded Highway telemetry/GPS fallback';
-  active={context:DDRaceContext.start(m),go:evidence.goAt,id:crypto.randomUUID(),car,carKey:m.carKey,source,
+  active={context:DDRaceContext.start(m),finishClock:DDRaceContext.finishClock(m),go:evidence.goAt,id:crypto.randomUUID(),car,carKey:m.carKey,source,
     shareReady:confirmed&&Number.isFinite(m.carKey)&&Number.isSafeInteger(resets)&&resets>=0,
     info:info()?.carModel===car&&info()?.carKey===m.carKey?info():null,driver:driver(),captureLink:captureLink(),attempt,date:new Date().toISOString(),
     points:[[0,...m.pos.slice(0,3),m.speed,m.airborne?1:0,0]],telemetry:[],resets:resets??0,checkpoints:0,last:-Infinity,lastNow:now,
@@ -88,12 +88,26 @@ function install({life,rivals,advanceGridLock,latest,info,compact,blocked,driver
   notify?.('highway-go',{...evidence,source});
  }
  function settleFinish(now){
-  if((now-active.go)/1000-pending.point[0]>=.6)save(active,pending);
+  const elapsed=(now-active.go)/1000,gateTime=pending.point[0];
+  if(!pending.result){
+   const result=active.finishClock.result(gateTime);
+   if(result&&result.seconds>=25&&result.seconds>(active.ends.at(-1)??0)){
+    pending.result=result;
+    if(active.ends.length===2)onSectors?.([...active.ends,result.seconds],active.refSectors);
+    if(active.deltaMatcher)onDelta?.(true,result.seconds-active.reference.duration,now);
+   }
+  }
+  if(!active.finishClock.waiting(elapsed,gateTime)){
+   if(pending.preview||elapsed-gateTime>=.6)save(active,pending);
+  }else if(!pending.preview){
+   pending.preview=true;
+   save(active,pending,true);
+  }
  }
  function sample(m,now){
   // The crossing sample has already passed all car, reset and timing checks.
-  // Never apply later feed events to that result during the display delay.
-  if(pending){settleFinish(now);return;}
+  // Only the result counter can supply a score after the crossing.
+  if(pending){active.finishClock.sample(m,(now-active.go)/1000);settleFinish(now);return;}
   if(m&&!active&&ready&&gate.lobby){
    const reason=gate.interruptionReason(m,snapshot,now);
    if(reason||gate.interruption){
@@ -160,6 +174,7 @@ function install({life,rivals,advanceGridLock,latest,info,compact,blocked,driver
   const t=(now-r.go)/1000;
   if(t>360||now-r.lastNow>3000||r.points.length>=60000||r.telemetry.length>=60000){reset('time/feed limit');return;}
   r.lastNow=now;
+  r.finishClock.sample(m,t);
   r.context.sample(m);
   const abort=guard.panel(snapshot,now,t,document.hidden||m.state?.hudHidden===true||m.hud?.raceHidden===true);
   if(abort){reset('highway clock ended');return;}
@@ -181,6 +196,7 @@ function install({life,rivals,advanceGridLock,latest,info,compact,blocked,driver
    if(lastPanelAt===null||now-lastPanelAt>2000||Math.abs(lastPanelSeconds-point[0])>2)r.shareReady=false;
    if(r.ends.length===2)onSectors?.([...r.ends,point[0]],r.refSectors);
    pending={point,after:p,context:{...r.context.snapshot(true),...DDWeek.atCrossing(t,finish.crossing)}};
+   settleFinish(now);
    notify?.('highway-finish',{elapsed:point[0],shareReady:r.shareReady,sampleGapMs:1000*(t-prev[0]),lastPanelSeconds,
     clockAgeMs:lastPanelAt===null?null:now-lastPanelAt});
   }else if(t>prev[0])r.points.push(p);
@@ -192,31 +208,49 @@ function install({life,rivals,advanceGridLock,latest,info,compact,blocked,driver
   if(r.deltaMatcher)onDelta?.(true,delta,now);
   if(!point)paint('HIGHWAY RACE',t,Number.isFinite(r.reference?.duration)?'Reference '+fmt(r.reference.duration):'First run',!r.deltaMatcher);
  }
- async function save(r,{point,after,context}){
+ async function save(r,{point,after,context,result:game},preview=false){
   if(active!==r)return;
+  const gateTime=point[0],duration=game?.seconds??gateTime;
+  const finishEvidence=game?{...game,before:r.points.at(-1)}:undefined;
+  if(game)point=[duration,...point.slice(1)];
   const token=r.attempt;
+  const points=game?r.points.filter(p=>p[0]<duration):r.points.slice();
+  points.push(point);
+  const run={...context,id:r.id,carModel:r.car,carKey:r.carKey,carInfo:r.info,powerW:r.info?.power,
+   carName:r.info?.name,driver:r.driver,date:r.date,direction:'highway',duration,points,
+   telemetry:r.telemetry,telemetryColumns:DDFeed.columns,resetCount:0,failed:false,estimated:false,
+   captureVersion:DDFeed.version,startMethod:r.source,finishMethod:game?DDRaceContext.gameMethod(gateTime):H.finishMethod};
+  if(preview){
+   paint('HIGHWAY COMPLETE',duration,'Awaiting game time…',!noPopup);
+   q('open').hidden=true;
+   try{
+    const reply=await life.send({type:'dd-finish-pending',run,after,captureLink:r.captureLink});
+    if(reply?.error)throw Error(reply.error);
+    if(active===r&&token===attempt){finished=run;q('open').hidden=false;}
+   }catch(e){notify?.('checkpoint-error',{message:e.message});}
+   return;
+  }
   host.style.display='none';
   onSectors?.(null);onDelta?.(false,null);active=null;pending=null;ready=false;ref=null;
   globalThis.__ddHighwayBusy=false;gate=new DDRaceDOM.Gate();gate.baseline(snapshot);
-  const duration=point[0];
-  const run={...context,id:r.id,carModel:r.car,carKey:r.carKey,carInfo:r.info,powerW:r.info?.power,
-   carName:r.info?.name,driver:r.driver,date:r.date,direction:'highway',duration,points:[...r.points,point],
-   telemetry:r.telemetry,telemetryColumns:DDFeed.columns,resetCount:0,failed:false,estimated:false,
-   captureVersion:DDFeed.version,startMethod:r.source,finishMethod:H.finishMethod};
+  if(token===attempt){
+   paint('HIGHWAY COMPLETE',duration,DDRaceContext.timeSource(run),!noPopup);
+   q('open').hidden=finished?.id!==run.id;
+  }
   try{
-   const result=await life.send({type:'dd-highway-save',run,after,captureLink:r.captureLink,shareCapture:r.shareReady?'panel-gate':null});
+   const result=await life.send({type:'dd-highway-save',run,after,finishEvidence,captureLink:r.captureLink,shareCapture:r.shareReady?'panel-gate':null});
    if(!result?.saved)throw Error(result?.error||'No save confirmation');
-   notify?.('highway-saved',{id:r.id,duration});
+   notify?.('highway-saved',{id:r.id,duration,gateTime,finishMethod:run.finishMethod});
    if(token!==attempt)return;
     if(result.autoShare)notify?.('auto-share',result.autoShare);
    finished=run;globalThis.__ddHighwayLast=true;rivals?.hold(run.id,r.reference?.online);
    const popup=globalThis.DDPostRun?.highwaySaved?.(run.id,result.share,result.record);
-   paint('HIGHWAY COMPLETE',duration,shortcut+' opens analysis',!noPopup&&!popup);
+   paint('HIGHWAY COMPLETE',duration,DDRaceContext.timeSource(run)+' · '+shortcut+' opens analysis',!noPopup&&!popup);
    life.timeout(()=>{if(finished?.id===r.id&&!active&&!ready){hide();if(rivals?.available(r.id))rivals.clear()}},45000);
   }catch(e){if(token===attempt)paint('HIGHWAY NOT SAVED',duration,e.message);life.report(e);}
  }
  q('open').onclick=()=>{if(finished)life.send({type:'dd-open-analysis',id:finished.id,remote:rivals?.available(finished.id)}).catch(life.report);};life.get(['ddRunAnalysisKey','ddPopupPrefs']).then(s=>{shortcut=DDPopup.key(s.ddRunAnalysisKey,'F');noPopup=s.ddPopupPrefs?.hideAnalysis===true;});life.storageOn((c,a)=>{if(a==='local'){if(c.ddRunAnalysisKey)shortcut=DDPopup.key(c.ddRunAnalysisKey.newValue,'F');if(c.ddPopupPrefs)noPopup=c.ddPopupPrefs.newValue?.hideAnalysis===true;}});
- life.on(window,'keydown',e=>{if(!finished||globalThis.__ddReadyVisible||active||ready||blocked()||e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.isComposing||e.key.toUpperCase()!==shortcut.toUpperCase()||e.composedPath().some(x=>x instanceof Element&&x.matches('input,textarea,select,[contenteditable=true],[role=textbox]')))return;e.preventDefault();e.stopImmediatePropagation();q('open').click();},true);
+ life.on(window,'keydown',e=>{if(!finished||globalThis.__ddReadyVisible||(active&&!pending)||ready||blocked()||e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.isComposing||e.key.toUpperCase()!==shortcut.toUpperCase()||e.composedPath().some(x=>x instanceof Element&&x.matches('input,textarea,select,[contenteditable=true],[role=textbox]')))return;e.preventDefault();e.stopImmediatePropagation();q('open').click();},true);
  life.interval(()=>{
   const now=performance.now();
   if(pending){settleFinish(now);return;}

@@ -557,6 +557,20 @@ def check_weekly(page, samples):
         window.fetch=firstFetch;
         const latest=await batch();
         assert(latest.shared.length===1 && latest.shared[0].runId==='next-better','another click sends only updated best');
+        const beforeAlias=posts.length;
+        const gt={carModel:'MUSTANGGT',carName:'Ford Mustang GT'};
+        await save(capture('gt-old',71,future,gt));
+        await save(capture('gt-fast',69,future,{carModel:'FORD MUSTANG GT',carName:''}));
+        await save(capture('gt-slower',70,future,{carModel:'MUSTANG',carName:''}));
+        await save(capture('unlisted',68,future,{carModel:'UNLISTEDMODEL',carName:''}));
+        const mixed=await batch();
+        assert(mixed.shared.length===1 && mixed.shared[0].runId==='gt-fast' && mixed.shared[0].carKey==='mustang',
+          'manual upload groups model aliases by week');
+        const skipped=mixed.excluded.find(x=>x.runId==='unlisted');
+        assert(skipped?.reason.includes('Unknown model')&&skipped.timeMs===68000,'reason for skipped model');
+        const repeat=await batch();
+        assert(!repeat.available && repeat.alreadyShared && repeat.excluded.some(x=>x.runId==='unlisted') &&
+          posts.length===beforeAlias+1,'no retry or duplicate under another model name');
         // Leader summaries and opt-ins cannot be requested by other pages.
         const category={carKey:'corolla',course:'uphill'};
         const pref=(recordOption,enabled=true)=>call('dd-share-settings',{

@@ -1,5 +1,5 @@
-/* Per-run context from the official car feed. Never a source of lap times,
- * race detection, validity, power, or corrections to the measured result. */
+/* Per-run context from the official car feed. A result can only refine an
+ * independently completed race. It never triggers a start or a finish. */
 (function(root) {
   'use strict';
   const modes = new Set(['off', 'models', 'full']);
@@ -42,6 +42,54 @@
       last = frame;
     }
     return out;
+  }
+
+  const finishWait = 5; // seconds from the gate, including delayed results
+  function timeSource(run) {
+    if(run.pendingUntil)return 'Awaiting game time…';
+    if(run.estimated)return 'Estimated finish';
+    const method=run.finishMethod||'';
+    if(/^Game finishTime \(gate \d+\.\d{6} s\)$/.test(method))return 'Game time';
+    if(/^(Automatic|Auto-recorded|Highway automatic) finish gate\b/.test(method))return 'Backup time';
+    if(method==='Confirmed official time')return 'Manual time';
+    return 'Source unknown';
+  }
+  const gameMethod = gate => 'Game finishTime (gate ' + gate.toFixed(6) + ' s)';
+  function validFinish(result, gate) {
+    return !!result && count(result.previous)!==null && result.total===result.previous+1 &&
+      Number.isFinite(result.seconds) && result.seconds>0 && result.seconds<=360 &&
+      Math.abs(result.seconds-gate)<=0.25 && Number.isFinite(result.at) &&
+      result.at>=gate-0.25 && result.at<=gate+finishWait;
+  }
+
+  function finishClock(go) {
+    const {track,carModel,carKey}=go, resets=count(go.events?.resets);
+    let previous=count(go.events?.raceFinishes), priorTime=go.events?.finishTime;
+    let candidate=null, closed=false, frame=-1;
+    function sample(m,elapsed) {
+      if(closed)return;
+      if(!m || m.track!==track || m.carModel!==carModel || m.carKey!==carKey ||
+         m.car===false || m.state?.replay || m.race?.aborted || resets===null ||
+         m.events?.resets!==resets){closed=true;return;}
+      if(Number.isFinite(m.frame)){
+        if(m.frame<=frame)return;
+        frame=m.frame;
+      }
+      const total=count(m.events.raceFinishes);
+      if(total===null)return;
+      // The game can reset its counter mid-race. A decrease is never a finish.
+      if(previous!==null && total>previous){
+        const seconds=m.events.finishTime, reason=m.events.finishReason;
+        if(total===previous+1 && seconds!==priorTime && (reason==null || reason==='line'))
+          candidate={previous,total,seconds,at:elapsed};
+        closed=true;
+      }
+      previous=total;
+      priorTime=m.events.finishTime;
+    }
+    return {sample,
+      waiting:(elapsed,gate)=>!closed && previous!==null && elapsed-gate<finishWait,
+      result:gate=>validFinish(candidate,gate)?candidate:null};
   }
 
   function start(go) {
@@ -152,7 +200,7 @@
     };
   }
 
-  const api = {start, read, clean, history, label, diagnostic, missingReason};
+  const api = {start, read, clean, history, label, diagnostic, missingReason, finishClock, gameMethod, validFinish, finishWait, timeSource};
   if (typeof module !== 'undefined') module.exports = api;
   else root.DDRaceContext = api;
 })(globalThis);

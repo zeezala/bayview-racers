@@ -7,19 +7,22 @@ from playwright.sync_api import sync_playwright
 
 from browser_setup import launch_browser
 from canyon_fixture import read, setup_canyon
+from finish_storage import verify_finish, verify_interrupted
 
 
-def recording(path):
+def recording(path, include_result=False):
     doc = json.loads(path.read_bytes())
     columns = ('receivedMs gameTime frame x y z speed rpm gear throttle brake airborne '
                'resets impacts track nitrousOn state_world state_driving state_roam '
                'state_menu state_paused state_countdown state_finished').split()
     indices = [doc['columns'].index(key) for key in columns]
-    rows = [[r[i] for i in indices] for r in doc['samples'] if r[0] <= 125600]
+    rows = [[r[i] for i in indices] for r in doc['samples'] if r[0] <= 126500]
     events = []
     for e in doc['events']:
         t, kind, value = e['receivedMs'], e['type'], e['value']
         if kind == 'race-context':
+            if not include_result and t>125600:
+                continue
             events.append([t, 'context', value])
         elif kind == 'highway-panel':
             events.append([t, 'panel', value])
@@ -34,16 +37,23 @@ def recording(path):
     return rows, sorted(events), car['carModel'], car['carKey']
 
 
-def replay(browser, trace, options):
+def replay(browser, trace, options, include_result=False):
     page, errors = setup_canyon(browser, read('default-references.json')[0])
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     try:
         result = page.evaluate(r"""async ([rows,events,carModel,carKey,options])=>{
           const send=chrome.runtime.sendMessage, saves=[], visible={};
           chrome.runtime.sendMessage=async m=>{
+            if(m.type==='dd-finish-pending')window.checkpoint=m;
             if(m.type!=='dd-highway-save')return send(m);
             calls.push(m.type);
-            saves.push({duration:m.run.duration,measured:DDHighway.measured(m.run,m.after)});
+            window.capture=m;
+            const r=m.run;
+            if(r.points.at(-1)[0]!==r.duration||r.points.some((v,i)=>i&&v[0]<=r.points[i-1][0]))
+                throw Error('Bad time axis');
+            if(m.finishEvidence&&DDHighway.measured(r,m.after))throw Error('Missing evidence accepted');
+            saves.push({duration:r.duration,measured:DDHighway.measured(r,m.after,m.finishEvidence),
+              game:r.finishMethod.startsWith('Game finishTime')});
             return {saved:true};
           };
           // Diagnostics retain panel phases, not the original HTML or player count.
@@ -83,6 +93,10 @@ def replay(browser, trace, options):
                 popup.shadowRoot.querySelector('#tag').textContent:null;
             }
           }
+          if(!window.checkpoint||(!saves.length&&popup.shadowRoot.querySelector('#label').textContent!=='Awaiting game time…'))
+            throw Error('Missing Highway preview');
+          clock(130000);
+          for(let n=0;n<40&&!saves.length;n++)await new Promise(resolve=>setTimeout(resolve,25));
           // Let lifecycle.send and save confirm the in-memory write.
           await new Promise(resolve=>setTimeout(resolve,0));
           const values=key=>historyDD.filter(([k])=>k===key).map(([,v])=>v);
@@ -92,6 +106,10 @@ def replay(browser, trace, options):
             sectors:values('highway-sector').map(v=>v.elapsed),saves,confirmed:values('highway-saved').length};
         }""", [*trace, options])
         assert not errors, errors
+        if include_result and options:
+            verify_interrupted(browser,page.evaluate('JSON.stringify(checkpoint)'))
+            verify_finish(browser,page.evaluate('JSON.stringify(capture)'),76.177,
+                          checkpoint=page.evaluate('JSON.stringify(checkpoint)'))
     finally:
         page.close()
     print('Options' if options else 'Control', result, flush=True)
@@ -104,20 +122,24 @@ def replay(browser, trace, options):
     # Regression target from the control run, not an official server time.
     assert round(result['finishes'][0] * 1000) == 76203, result
     assert result['confirmed'] == 1, result
-    assert result['saves'] == [{'duration': result['finishes'][0], 'measured': True}], result
+    expected=76.177 if include_result else result['finishes'][0]
+    assert result['saves'] == [{'duration': expected, 'measured': True, 'game':include_result}], result
     return result['sectors'], result['finishes']
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('diagnostic', type=Path)
-    trace = recording(parser.parse_args().diagnostic)
+    path = parser.parse_args().diagnostic
+    trace = recording(path)
     with sync_playwright() as pw:
         browser = launch_browser(pw)
         try:
             control = replay(browser, trace, False)
             resumed = replay(browser, trace, True)
             assert resumed == control, (resumed, control)
+            for options in (False, True):
+                assert replay(browser, recording(path,True),options,True)==control
             print('PASS Highway Options, same start, sectors, measured finish and single mock save')
         finally:
             browser.close()

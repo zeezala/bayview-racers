@@ -186,10 +186,16 @@ def play(browser,automatic):
       }
       tick(23000+end+850,{pos:[-1191,-380,25],speed:90});
     }""",[rows,end])
-    page.wait_for_timeout(500)
-    print(page.evaluate("historyDD.filter(([t])=>['highway-go','highway-reset','highway-finish','highway-saved'].includes(t))"),flush=True)
-    assert not errors,errors
-    assert page.evaluate("historyDD.filter(([t])=>t==='highway-go').length===1 && calls.filter(([t])=>t==='dd-highway-save').length===1"),page.evaluate("calls")
+    # calls records replies, not requests. Wait for the worker and the game to
+    # acknowledge the save, without advancing the simulated race clock.
+    try:
+        page.wait_for_function("historyDD.some(([t])=>t==='highway-saved')",timeout=6000)
+    finally:
+        print(page.evaluate("historyDD.filter(([t])=>['highway-go','highway-reset','highway-finish','highway-saved'].includes(t))"),flush=True)
+        assert not errors,errors
+    assert page.evaluate("""['highway-go','highway-finish','highway-saved'].every(
+        name=>historyDD.filter(([t])=>t===name).length===1) &&
+        calls.filter(([t])=>t==='dd-highway-save').length===1"""),page.evaluate("calls")
     page.locator('#recordAnnouncement').wait_for(state="visible",timeout=6000)
     if not automatic:
         assert not worker.evaluate('sent')

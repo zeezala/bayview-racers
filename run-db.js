@@ -89,11 +89,13 @@ const DDDB=(()=>{
  // telemetry, messages, the comparison picker or a portable backup.
  function visible(row,view){
   if(!row||!view.owns(row))return;
-  const {localScope,...data}=row;
+  const {localScope,pendingUntil,...data}=row;
+  // The sealed gate time survives a closed tab. Only the live view is provisional.
+  if(pendingUntil>Date.now())data.pendingUntil=pendingUntil;
   if(!localScope)delete data.demoCourse;
   return data;
  }
- function portable(row){const {localScope,demoCourse,...run}=row;return run;}
+ function portable(row){const {localScope,demoCourse,pendingUntil,...run}=row;return run;}
  async function list(opts){
   const view=await scope(opts);
   const rows=await tx('readonly',s=>s.getAll());
@@ -106,7 +108,7 @@ const DDDB=(()=>{
  async function forCar(car){
   const view=await scope();
   const rows=await tx('readonly',s=>s.index('car').getAll(car));
-  return rows.map(row=>visible(row,view)).filter(Boolean);
+  return rows.map(row=>visible(row,view)).filter(r=>r&&!r.pendingUntil);
  }
  // Canyon's panel clock can precede the first feed frame by up to 750 ms
  // (DDRaceDOM.Gate.frame). Keep the real sample time, including on restore.
@@ -372,7 +374,7 @@ const DDDB=(()=>{
    q.onsuccess=()=>{if(q.result&&view.owns(q.result))s.delete(id);};
   });
  }
- async function saveLive(r,captureLink){
+ async function saveLive(r,captureLink,pendingUntil){
   const view=await scope();
   const switched=captureLink!==undefined && captureLink!==view.capture;
   // Resolve a delayed save using the pairing at the start. Only recognised
@@ -386,6 +388,7 @@ const DDDB=(()=>{
    else throw Error('Unknown capture link');
   }
   const row={...r,localScope,fingerprint:fingerprint(r)};
+  if(pendingUntil){row.pendingUntil=pendingUntil;delete row.demoCourse;}
   if(switched)delete row.demoCourse;
   delete row.dataBytes;
   row.dataBytes=new TextEncoder().encode(JSON.stringify(row)).byteLength;
@@ -395,6 +398,15 @@ const DDDB=(()=>{
    q.onsuccess=()=>{
     const old=q.result;
     if(old){
+     if(old.pendingUntil && !pendingUntil && old.localScope===localScope &&
+        old.source==='own' && old.carModel===row.carModel && old.carKey===row.carKey &&
+        old.direction===row.direction && old.date===row.date && !row.estimated &&
+        Math.abs(old.duration-row.duration)<=0.25 &&
+        (identity(old)===identity(row)||row.finishMethod===DDRaceContext.gameMethod(old.duration))){
+      // Only a new live checkpoint can be finalised. No imported flag survives clean().
+      s.put(row).onsuccess=()=>{result={saved:true,confirmed:true,changed:true,shareable:!!row.demoCourse};};
+      return;
+     }
      if(switched || !view.owns(old) || old.source!=='own'||old.carModel!==row.carModel||
         old.direction!==row.direction||Math.abs(old.duration-row.duration)>1){result={conflict:true};return;}
      if(!old.estimated||row.estimated){

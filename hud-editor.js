@@ -1095,7 +1095,7 @@ function onlineEnabled(s){
 const onlineTerms=[
  'Publicly share future weekly bests for each car and route directly to bvracers.xyz, even when slower than your all-time best. Show leaderboard records before each race.',
  'Anyone visiting the website can see your name, car, route, time, finish date and time, race week, BoP and analysis with sampled positions, speed, pedals and Canyon sector times or Highway nitrous. The service also receives the run ID and extension version.',
- 'Full telemetry is also sent for supported uploads, even without a record. It includes 3D positions, timing, controls, airborne state, resets and impacts. All paired drivers can use your shared telemetry, including previously shared laps, for temporary comparisons in Grid and Race Coach at any leaderboard position. Weekly and all-time records are also available at Ready.',
+ 'Full telemetry is also sent for supported uploads, even without a record. It includes 3D positions, timing, controls, airborne state, resets and impacts. All paired drivers can use your shared telemetry, including previously shared laps, for temporary comparisons in Database and Race Coach at any leaderboard position. Weekly and all-time records are also available at Ready.',
  'Turning this off stops automatic uploads and reference exchange. Existing uploads stay online.'
 ].join('\n\n');
 function renderSharing(container){
@@ -1148,7 +1148,7 @@ function renderSharing(container){
  card.append(consent,status,check);container.append(website);
  container.append(card);
  const grid=el('section','card'),details=el('p',null,
-   'Let all paired drivers temporarily compare their runs with your full telemetry in Grid and Race Coach at any leaderboard position. This includes previously shared runs. No new runs are uploaded.');
+   'Let all paired drivers temporarily compare their runs with your full telemetry in Database and Race Coach at any leaderboard position. This includes previously shared runs. No new runs are uploaded.');
  details.id='gridScopeDetails';
  const extend=button('Allow all positions',event=>{
    if(!event.isTrusted||grid.hidden||extend.disabled||!state?.link||!state.connected)return;
@@ -1157,7 +1157,7 @@ function renderSharing(container){
  extend.id='allowGridReferences';
  extend.setAttribute('aria-describedby',details.id);
  grid.hidden=true;
- grid.append(el('h3',null,'Grid comparisons · Optional'),details,extend);
+ grid.append(el('h3',null,'Database comparisons · Optional'),details,extend);
  container.append(grid);
  let state,change,revision=0;
  function busy(value){
@@ -1176,7 +1176,7 @@ function renderSharing(container){
      (auto.input.indeterminate?'Your existing choices are active.':
        auto.input.checked&&state.referenceScope!=='leaderboard-v1'?
        'Auto-sharing is on. Other paired drivers can use your full telemetry only while you hold a current weekly or all-time record.':
-       auto.input.checked?'Auto-sharing is on. All paired drivers can use your shared telemetry at any leaderboard position in Grid and Race Coach.':
+       auto.input.checked?'Auto-sharing is on. All paired drivers can use your shared telemetry at any leaderboard position in Database and Race Coach.':
        'Auto-share new weekly bests and analysis. Send full telemetry with supported uploads, including manual shares. Show online records at Ready.'):
      'Automatic sharing starts with future records. Share best times includes all eligible earlier weeks.';
    board.row.hidden=true;code.hidden=!!state.link;auto.input.disabled=!state.link;
@@ -1190,7 +1190,7 @@ function renderSharing(container){
  }
  async function update(options){
    const id=++revision;
-   busy(true);consent.hidden=true;status.textContent=options.extendReferences?'Saving Grid permission…':'Checking settings…';
+   busy(true);consent.hidden=true;status.textContent=options.extendReferences?'Saving comparison permission…':'Checking settings…';
    try{
      const result=await chrome.runtime.sendMessage({type:'dd-share-settings',probe:true,...options});
      if(!card.isConnected||id!==revision)return;
@@ -1213,7 +1213,7 @@ function renderSharing(container){
      if(state)restore();
      status.textContent=options.pairCode?'Could not connect. Request a fresh code on Bayview Racers.':'Could not verify settings. Try again.';
      if(options.extendReferences){
-       status.textContent='Could not confirm Grid permission. Check your connection and try again.';
+       status.textContent='Could not confirm comparison permission. Check your connection and try again.';
        status.style.color='#ffd36e';
      }
      check.hidden=false;check.disabled=false;

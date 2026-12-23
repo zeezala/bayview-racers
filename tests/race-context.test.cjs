@@ -7,6 +7,53 @@ const integrity = require('../integrity.js');
 const week = require('../week.js');
 const highway = require('../highway-core.js');
 
+function finishClockChecks(){
+  assert.equal(context.timeSource({}), 'Source unknown');
+  assert.equal(context.timeSource({finishMethod:'Confirmed official time'}),'Manual time');
+  assert.equal(context.timeSource({estimated:true}),'Estimated finish');
+  assert.equal(context.timeSource({finishMethod:context.gameMethod(75)}),'Game time');
+  assert.equal(week.clean({source:'own',duration:75,pendingUntil:1}),false);
+  const edge={previous:1,total:2,at:80,seconds:75.01};
+  assert.equal(context.validFinish(edge,75),true);
+  assert.equal(context.validFinish({...edge,at:80.001},75),false);
+  const feed=(total,seconds,frame=10)=>({track:4000,carModel:'COROLLA',carKey:1,frame,
+    events:{raceFinishes:total,finishTime:seconds,resets:1}});
+  const start=()=>context.finishClock(feed(3,76.503,1));
+  const reset=start();
+  reset.sample(feed(0,0,2),28);
+  reset.sample(feed(1,76.177,3),77.94);
+  assert.equal(reset.result(76.203).seconds,76.177);
+  assert.equal(reset.waiting(77.94,76.203),false);
+  const earlier=start();
+  earlier.sample(feed(4,76.2),76.14);
+  assert.equal(earlier.result(76.18).seconds,76.2);
+  const late=start();
+  assert.equal(late.waiting(78.1,76.2),true);
+  assert.equal(late.waiting(81.19,76.2),true);
+  assert.equal(late.waiting(81.2,76.2),false);
+  const delayed=start();
+  delayed.sample(feed(4,76.2),81.19);
+  assert.equal(delayed.result(76.2).seconds,76.2);
+  late.sample(feed(4,76.2),81.21);
+  assert.equal(late.result(76.2),null);
+  for(const sample of [feed(3,76.2),feed(5,76.2),feed(4,78),feed(4,0),
+    feed(4,NaN),feed(4,'76.2'),feed(4,undefined),feed(4,76.503),
+    {...feed(4,76.2),track:7007},{...feed(4,76.2),carKey:2},
+    {...feed(4,76.2),race:{aborted:true}},{...feed(4,76.2),state:{replay:true}},
+    {...feed(4,76.2),events:{...feed(4,76.2).events,resets:2}},
+    {...feed(4,76.2),events:{...feed(4,76.2).events,finishReason:'timeout'}}]){
+    const clock=start();
+    clock.sample(sample,76.41);
+    assert.equal(clock.result(76.4),null);
+  }
+  const stale=start();
+  stale.sample(feed(3,76.503,10),75);
+  stale.sample(feed(4,76.2,9),76.21);
+  assert.equal(stale.result(76.2),null);
+  console.log('PASS DD-292 finish counter, stale values, invalid signals, timing and fallback');
+}
+finishClockChecks();
+
 const off = {active:false, mode:'off', source:'none', engine:1, nos:1, mass:1, yaw:1, governorOff:false};
 const neutral = {...off, active:true, mode:'models', source:'canyon'};
 const modified = {...neutral, engine:.9, mass:1.1};
@@ -134,7 +181,8 @@ async function storage(metadata) {
   const high = {...original, direction:'highway', duration:60,
     points:[[-1191,-309],[-950,-800],[0,-900],[950,-600],[700,100],[-700,150],[-1191,-313]]
       .map(([x,y],i) => [i*10,x,y,25,30,0,0])};
-  for (const sample of [original, high]) {
+  for (const sample of [original, high, ...[original,high].map(r=>({...r,
+      finishMethod:context.gameMethod(r.duration+.02)}))]) {
     const row = db.clean({...sample, finishedAt:boundary, ...metadata}, 'own');
     if (row.direction !== 'highway') row.splits = sample.splits;
     row.demoCourse = sample.direction;
@@ -146,6 +194,7 @@ async function storage(metadata) {
     const file = JSON.parse(JSON.stringify({version:2,format:'deadfall-backup',track:'Deadfall Junction',
       runs:[db.portable(row)],settings:{}}));
     const [saved] = backup.check(file, 'restore').rows;
+    assert.equal(saved.finishMethod,sample.finishMethod);
     assert.equal(await integrity.verify(saved), 'matched');
     for (const source of ['own', 'imported']) {
       const restored = db.clean(saved, source);

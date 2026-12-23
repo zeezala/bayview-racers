@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Bayview Racers",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Live race timing, a customizable HUD, local telemetry and optional time sharing with run analysis on Bayview Racers.",
   "icons": {
     "16": "icon16.png",

@@ -414,7 +414,7 @@ with sync_playwright() as pw:
     assert scope.evaluate("n=>n.parentElement.scrollWidth<=n.parentElement.clientWidth+1&&n.getBoundingClientRect().right<=innerWidth")
  p.evaluate("window.failGrant=true")
  scope.click()
- f.get_by_text('Could not confirm Grid permission.',exact=False).wait_for()
+ f.get_by_text('Could not confirm comparison permission.',exact=False).wait_for()
  assert scope.is_enabled() and p.evaluate('profile.automatic&&!profile.referenceScope')
  p.evaluate("window.failGrant=false")
  scope.click()
@@ -426,7 +426,7 @@ with sync_playwright() as pw:
  f.locator('#nav [data-page=website]').click()
  f.get_by_text('All paired drivers can use your shared telemetry',exact=False).wait_for()
  assert scope.is_hidden() and p.evaluate("shareChecks.filter(m=>m.extendReferences).length===2")
- print('PASS optional Grid permission, failure, deliberate retry, no prompt or request on reopening')
+ print('PASS optional Database permission, failure, deliberate retry, no prompt or request on reopening')
  p.evaluate("""()=>{
    delete profile.referenceScope;
    profile.shareRecords=false;

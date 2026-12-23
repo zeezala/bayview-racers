@@ -45,6 +45,20 @@ FIXTURE = """
     const runs = [sample('beta','uphill',0,.92,false),sample('first','uphill',1,.99,false),sample('second','uphill',2,1,true)];
     const highwayRuns = [sample('beta-hw','highway',0,.18,false),sample('h1','highway',1,.2,false),sample('h2','highway',2,.25,true)];
     window.requests=[];
+    const listeners=new Set();
+    if(location.search==='?run=h2'){
+        const row=highwayRuns.at(-1),run=details.get(row.id);
+        row.pendingUntil=run.pendingUntil=Date.now()+5000;
+        window.confirmTime=()=>{
+            for(const r of [row,run]){
+                delete r.pendingUntil;
+                r.finishMethod='Game finishTime (gate 78.500000 s)';
+                r.duration=78.47;
+            }
+            run.points.at(-1)[0]=run.duration;
+            for(const fn of listeners)fn({ddRunRevision:{newValue:'confirmed'}},'local');
+        };
+    }
     async function sendMessage(m) {
         requests.push(m.type);
         if(m.type==='dd-list')return structuredClone({config:{tracks:window.gridConfig}, runs, highwayRuns});
@@ -60,7 +74,7 @@ FIXTURE = """
     window.chrome={
         runtime:{id:'qa', getURL:x=>'https://garage.invalid/'+x, sendMessage},
         storage:{local:{get:async()=>structuredClone(storage),set:async o=>Object.assign(storage,o)},
-            onChanged:{addListener(){},removeListener(){}}}
+            onChanged:{addListener(fn){listeners.add(fn)},removeListener(fn){listeners.delete(fn)}}}
     };
 })();
 """
@@ -86,6 +100,35 @@ def verify(page, screenshots):
 
     def action(name):
         garage.locator(f'[data-action="{name}"]').first.click()
+
+    def detail_keys(highway):
+        # Delay the first detail read. No keyboard shortcut belongs to
+        # the analysis until the selected run has finished loading.
+        page.evaluate("""()=>{
+            const runtime=chrome.runtime,send=runtime.sendMessage;
+            runtime.sendMessage=async m=>{
+                if(m.type==='dd-detail'){
+                    runtime.sendMessage=send;
+                    await new Promise(resolve=>window.releaseDetail=resolve);
+                }
+                return send(m);
+            };
+            window.shortcut=key=>!document.body.dispatchEvent(new KeyboardEvent('keydown',{
+                key,code:key,bubbles:true,cancelable:true
+            }));
+        }""")
+        times.locator('.lapTime').first.click()
+        page.wait_for_function("typeof window.releaseDetail==='function'")
+        for key in ('ArrowRight','ArrowLeft','Space'):
+            assert not page.evaluate('shortcut',key)
+        page.evaluate('()=>{releaseDetail();delete window.releaseDetail}')
+        expect(garage.locator('#map')).to_be_visible()
+        for key in ('ArrowRight','ArrowLeft','Space'):
+            assert page.evaluate('shortcut',key) == (not highway)
+        page.mouse.move(2,2)
+        page.keyboard.press('Escape')
+        expect(garage.locator('#map')).to_have_count(0)
+        expect(times.first).to_be_visible()
 
     def bop_hover(locator):
         locator.locator('.bop').first.hover()
@@ -137,6 +180,7 @@ def verify(page, screenshots):
     choose('period','all')
     expect(times).to_have_count(2)
     choose('period','current')
+    detail_keys(highway=True)
     times.locator('.lapTime').click()
     expect(garage.locator('#map')).to_be_visible()
     expect(garage).to_contain_text('Speed trace')
@@ -144,6 +188,7 @@ def verify(page, screenshots):
     bop_hover(garage)
     expect(hint).to_contain_text('Nitrous −20%')
     expect(garage.locator('#layer')).to_contain_text('Nitrous')
+    expect(garage.locator('[data-time-source]')).to_have_text('Backup time')
     shot('highway')
     shot('highway-mobile',True)
     choose('home','')
@@ -152,6 +197,7 @@ def verify(page, screenshots):
     choose('races','')
     choose('routes','')
     choose('course','uphill')
+    detail_keys(highway=False)
     times.locator('.lapTime').click()
     expect(garage).to_contain_text(re.compile('Race coach',re.I))
     expect(garage.locator('#refs option:checked')).to_contain_text('2:14.13')
@@ -257,6 +303,13 @@ def verify(page, screenshots):
     page.goto(ORIGIN+'database.html?classic=1')
     expect(page.locator('#menu')).to_be_visible()
     expect(page.locator('#guidebtn')).to_have_count(0)
+    page.goto(ORIGIN+'database.html?run=h2')
+    source=garage.locator('[data-time-source]')
+    expect(source).to_have_text('Awaiting game time…')
+    expect(garage.locator('h1')).to_contain_text('1:18.50')
+    page.evaluate('confirmTime()')
+    expect(source).to_have_text('Game time')
+    expect(garage.locator('h1')).to_contain_text('1:18.47')
 
 
 def main():

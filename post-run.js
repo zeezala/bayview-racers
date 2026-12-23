@@ -300,7 +300,10 @@ function renderBalance(run){
 }
 $('bopBadge').onclick=()=>$('bopBadge').focus({preventScroll:true});
 $('bopBadge').onkeydown=e=>{if(e.key==='Escape')$('bopBadge').blur()};
-function saveStatus(run){return !isSaved?'Saving run…':run.estimated?'Estimated finish · saved locally':'Saved automatically';}
+function saveStatus(run){
+ const source=DDRaceContext.timeSource(run);
+ return run.pendingUntil?source:source+(isSaved?' · Saved':' · Saving…');
+}
 function render(){if(!current)return;$('extended').disabled=!isSaved;$('extended').title=isSaved?'Open in Database':'Saving run…';const r=current.run,c=current.comparison;renderBalance(r);$('metaText').textContent=r.carModel+' · '+r.direction.toUpperCase()+' · '+(c.label||'Best Lap');$('lap').textContent=fmt(r.duration);const d=finite(c.duration)?r.duration-c.duration:null;$('lapDelta').textContent=df(d);$('lapDelta').className=finite(d)?d<0?'gain':d>0?'loss':'neutral':'neutral';$('status').textContent=saveStatus(r);$('status').className=!r.estimated&&!current.confirm&&finite(c.pb)&&r.duration<c.pb-.005?'pb':'';$('confirm').hidden=true;$('launchSummary').replaceChildren(DDLaunchView.render(r,launchStats));const s=E.sectors(r,current.gates);$('sectors').replaceChildren();for(let i=0;i<5;i++){const t=s.splits[i],delta=finite(t)&&finite(c.splits[i])?t-c.splits[i]:null,b=el('button',undefined,'sector');b.append(el('small','S'+(i+1)),el('strong',split(t)),el('span',df(delta),delta<0?'gain':delta>0?'loss':'neutral'));b.onclick=()=>{sector=sector===i+1?null:i+1;view=null;draw();};$('sectors').append(b);}draw();}
 let view=null;
 life.on(window,'resize',()=>{if(current&&model&&!$('panel').hidden)draw();});

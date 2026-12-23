@@ -52,7 +52,7 @@ for(const type of ['pointerout','focusout','scroll'])document.addEventListener(t
 document.addEventListener('keydown',e=>{if(e.key==='Escape')tooltip.hidden=true});
 
  root.remove();document.body.classList.remove('garage-open');
- const back=document.createElement('a');back.href='database.html';back.textContent='← Grid';back.className='toolslink';
+ const back=document.createElement('a');back.href='database.html';back.textContent='← Database';back.className='toolslink';
  document.querySelector('.top').prepend(back);
  document.addEventListener('click',e=>{
    const trigger=e.target.closest('#guidebtn,#backhome');
@@ -265,10 +265,10 @@ async function boot(first=true){
   const initial=runs.find(r=>r.carModel===last?.car&&r.course===last?.course)||recent||runs.find(r=>r.kind==='import');
   if(initial){view.course=initial.course;view.car=initial.carModel;if(initial.kind==='mine'&&weekOf(initial)===0&&!absolute())view.period='0'}
  }
- const target=first?query.get('run'):null;
+ const target=first?query.get('run'):view.id;
  if(target&&byId(target)){
   const row=byId(target);view.car=row.carModel;view.course=row.course;
-  const reference=await receiveRival(row);
+  const reference=first?await receiveRival(row):null;
   await openRun(row,reference);
  }
  else render();
@@ -320,7 +320,7 @@ async function importFile(file){
 let refreshTimer;
 function refresh(){
  refreshPending=true;clearTimeout(refreshTimer);
- refreshTimer=setTimeout(()=>{if(refreshPending&&!view.id&&!document.querySelector('dialog[open]'))boot(false).catch(problem)},150);
+ refreshTimer=setTimeout(()=>{if(refreshPending&&(!view.id||byId(view.id)?.pendingUntil)&&!document.querySelector('dialog[open]'))boot(false).catch(problem)},150);
 }
 if(!example){
 document.addEventListener('grid-uploads',refreshUploads);
@@ -778,9 +778,18 @@ function breadcrumb(){
  return `<div class="crumb">${button('races',icon(hw?'road':'mount',19)+(hw?'Highway Race':'Deadfall Junction')+icon('down',13),'','flat')}${hw?'':icon('right',14)+button('routes',courses[view.course]+icon('down',13),'','flat strong')}</div>`;
 }
 function carPicker(){
- const cars=unique([view.car,...runs.filter(r=>r.course===view.course).map(r=>r.carModel)]);
- if(view.filter==='board')for(const key of Object.keys(DD1250Core.models)){
-  if(!cars.some(c=>DD1250Core.modelKey(c)===key))cars.push(key.toUpperCase());
+ let cars=unique([view.car,...runs.filter(r=>r.course===view.course).map(r=>r.carModel)]);
+ if(view.filter==='board'){
+  // A single entry per leaderboard, retaining the selected local spelling.
+  const seen=new Set();
+  cars=cars.filter(c=>{
+   const key=DD1250Core.modelKey(c);
+   if(!key)return true;
+   if(seen.has(key))return false;
+   seen.add(key);
+   return true;
+  });
+  for(const key of Object.keys(DD1250Core.models))if(!seen.has(key))cars.push(key.toUpperCase());
  }
  return pick('cars','Car',cars.map(c=>option(c,carName(c),view.car)).join(''),icon('car'));
 }
@@ -1013,7 +1022,8 @@ function runTitle(a){
  const opts=autoOption+refs(r).map(x=>option(x.id,time(x.duration)+' · '+(x.kind==='online'?x.title:weekLabel(x)+' · '+(x.kind==='benchmark'?'Benchmark':x.kind==='import'?'Import':x===absolute()?'PB':weekBest(x)?'WB':stamp(x,true))),view.ref)).join('');
  return `<div class="detailTitle"><div class="flex">
  ${ib('home','back','All runs')}<div><small>${courses[view.course]} &nbsp; / &nbsp; ${esc(carName(view.car))} &nbsp; / &nbsp; ${weekLabel(r)}</small>
- <div class="flex"><h1 class="${absolute()===r?'record':''}">${time(r.duration)}</h1>${runMark(r)}${bopBadge(r)}${b?`<strong class="${tone(r.duration-b.duration)}">${signed(r.duration-b.duration,' s')}</strong>`:''}${badge(r)}</div></div></div>
+ <div class="flex"><h1 class="${absolute()===r?'record':''}">${time(r.duration)}</h1>${runMark(r)}${bopBadge(r)}${b?`<strong class="${tone(r.duration-b.duration)}">${signed(r.duration-b.duration,' s')}</strong>`:''}${badge(r)}</div>
+ <small class="muted" data-time-source>${DDRaceContext.timeSource(r)}</small></div></div>
  <div class="flex wrap"><div class="compare">${icon('compare')}${pick('refs','Compare with',opts+(optimal()?option('optimal','Optimal · '+time(optimal().duration),view.ref):'')+option('none','No reference',view.ref),'<span>vs</span>')}</div>
  ${units()}${ib('options','dots','Run actions',r.id)}</div></div>`;
 }
@@ -1516,8 +1526,8 @@ document.addEventListener('keydown',ev=>{
  if(document.querySelector('dialog[open]'))return;
  if(ev.target.matches('g[data-act]')&&ev.key==='Enter')return act(ev.target.dataset.act,ev.target.dataset.v);
  if(!view.id||ev.target.matches('input,select'))return;
- if(ev.key==='Escape')home();
- if(cache.highway)return;
+ if(ev.key==='Escape')return home();
+ if(!cache||cache.highway)return;
  if(ev.key==='ArrowRight'||ev.key==='ArrowLeft'){ev.preventDefault();act(ev.key==='ArrowRight'?'next':'prev')}
  if(ev.code==='Space'&&!ev.target.closest('button')){ev.preventDefault();act('play')}
 });

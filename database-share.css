@@ -10,6 +10,9 @@
 #ddBestTimes .over { margin-top: 0; }
 #ddBestTimes h2 { margin-bottom: 12px; }
 #ddBestTimes p { color: var(--soft); }
+#ddBestRows { max-height: 52vh; overflow-y: auto; }
+#ddBestRows h3 { font-size: 14px; margin: 14px 0 8px; color: var(--soft); }
+.dd-best-reason { grid-column: 1 / -1; color: #ffcb82; font-size: 14px; line-height: 1.4; }
 .dd-best-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

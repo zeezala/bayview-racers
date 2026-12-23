@@ -301,6 +301,7 @@ section{position:relative;cursor:default;touch-action:auto;overflow:visible;poin
 
 const color=t=>!Number.isFinite(t)||Math.round(Math.abs(t)*100)===0?design.stext:t<0?design.negative:design.positive;
 const FINISH_WAIT_MS=600;
+let finishClock=null;
 let ld=null,saved=[],mode='idle',cmp=null,liveGates=null,match=null,go=null,baseResets=0,prevThrottle=0,prevPoint=null,lastStep=0,lastPaint=-Infinity,provisionalFinish=null,finishReport=null,lastMatch=null,uiInitiallyVisible=false,launchPos=null,runPoints=[],pendingResult=null,dirLast={},activeDir=null,settings={direction:'auto',comparison:'best',autoMigration:true,autoArm:true};
 let pendingQueue=[],savingResults=new Set(),officialWindow=null,referenceReload=false;
 let driverName='',pairing={link:null},pairingNotified=false;
@@ -579,30 +580,54 @@ function makeComparison(clear=true,dir=currentDirection()){if(!ld)return;activeD
  else cmp=E.comparisonWithDefault(runsFor(dir),liveGates,choice==='selected'&&!selected?'best':choice,choice==='selected'?selected:null,fallback);
  L('comparisonTime').textContent=fmt(cmp.duration);compLabel.textContent=online?online.title:cmp.defaultReference?'Default Reference':!Number.isFinite(cmp.duration)?'No reference · first run':choice==='selected'?(selected?'Selected · '+(selected.driver||'Unknown').slice(0,18):'Best Lap'):choice==='optimal'?'Optimal':'Best Lap';L('best').textContent=fmt(cmp.pb);L('opt').textContent=fmt(cmp.optimal);L('last').textContent=fmt(runsFor(dir).filter(r=>r.date).sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0]?.duration);if(clear){splits([],null);showDelta(null,performance.now(),true);} }
 async function changeSelection(){if(!ld||mode==='armed'||mode==='running')return;const owner=pairing;settings.direction=L('dir').value;const dir=currentDirection()||activeDir;const car=currentCar();if(dir&&car){const value=L('comparison').value;const choice=value==='selected'?'custom':value;const id=refSelections[car+'|'+dir];if(choice==='custom'&&!id){L('msg').textContent='Choose a custom reference in Database first.';return;}try{const res=await life.send({type:'dd-session-ref',car,direction:dir,mode:choice,id});if(owner!==pairing||mode==='running'||mode==='armed')return;if(res?.error)throw Error(res.error);sessionModes[car+'|'+dir]={mode:choice,id};}catch(e){if(owner!==pairing)return;L('msg').textContent=e.message;return;}}persistSettings();makeComparison();setMode('idle','Ready · join with Enter / UP.');}L('dir').onchange=L('comparison').onchange=changeSelection;
-function makeRun(r,official,estimated=false){const pts=r.points.filter(p=>p[0]<official);const tail=r.points.find(p=>p[0]>=official)||r.points.at(-1);if(tail)pts.push([official,...tail.slice(1)]);return {...r.context,id:r.key,estimated,captureVersion:DDFeed.version,carModel:r.car.model,carKey:r.car.key,carName:DD1250Core.carName(r.car.model,r.car.name),carInfo:r.car.info,powerW:r.car.info?.power??null,driver:r.driver,date:r.date,direction:r.dir,duration:official,points:pts,telemetry:r.telemetry,telemetryColumns:columns,...(r.comparison.transient?{}:{analysisComparison:globalThis.DDRunAnalysis.snapshot(r.comparison)}),failed:false,resetCount:r.points.reduce((n,p)=>Math.max(n,p[6]||0),0),startMethod:r.startMethod||'Throttle edge at GO (external event)',finishMethod:estimated?'Estimated from game result':'Auto-recorded finish gate (+0.01 s)'};}
+function makeRun(r,official,estimated=false){const pts=r.points.filter(p=>p[0]<official);const tail=r.points.find(p=>p[0]>=(r.gameGate??official))||r.points.at(-1);if(tail)pts.push([official,...tail.slice(1)]);return {...r.context,id:r.key,estimated,captureVersion:DDFeed.version,carModel:r.car.model,carKey:r.car.key,carName:DD1250Core.carName(r.car.model,r.car.name),carInfo:r.car.info,powerW:r.car.info?.power??null,driver:r.driver,date:r.date,direction:r.dir,duration:official,points:pts,telemetry:r.telemetry,telemetryColumns:columns,...(r.comparison.transient?{}:{analysisComparison:globalThis.DDRunAnalysis.snapshot(r.comparison)}),failed:false,resetCount:r.points.reduce((n,p)=>Math.max(n,p[6]||0),0),startMethod:r.startMethod||'Throttle edge at GO (external event)',finishMethod:r.gameGate?DDRaceContext.gameMethod(r.gameGate):estimated?'Estimated from game result':'Auto-recorded finish gate (+0.01 s)'};}
 function analysisData(r,t,confirmed=false,estimated=!confirmed){return {key:r.key,release:()=>rivals?.clear(),run:makeRun(r,t,estimated),gates:r.gates,refs:r.refs,comparison:r.comparison,confirm:confirmed?null:v=>confirmResult(v,r)};}
 function showPending(){const visible=pendingQueue.filter(r=>captureOwners.get(r)===pairing);pendingResult=visible[0]||null;L('confirmBox').hidden=true;if(pendingResult)L('official').value=fmt(pendingResult.t);L('save').disabled=!!pendingResult&&savingResults.has(pendingResult.key);L('discard').disabled=L('save').disabled;L('save').textContent=visible.length>1?'Confirm ('+visible.length+' pending)':'Confirm';}
+let finishPreview=null;
 function finishLive(now){
  const measured=Number.isFinite(provisionalFinish);
  if(mode!=='running'||(!measured&&!finishReport))return;
- // A game notification tells us the race ended, not when the car crossed.
  const raw=measured?provisionalFinish:(finishReport.at-go)/1000;
- const t=raw+0.01;
- event('live-finish',{elapsed:t,delta:Number.isFinite(cmp.duration)?t-cmp.duration:null,
-   provisionalFinish,estimated:!measured},now);
+ const gateTime=raw+0.01;
+ const result=measured&&finishClock.result(gateTime);
+ const game=result&&result.seconds>lastMatch.crossings[3];
+ const t=game?result.seconds:gateTime;
+ const waiting=measured&&finishClock.waiting((now-go)/1000,gateTime);
+ if(waiting&&finishPreview)return;
+ if(measured&&!waiting&&!finishPreview&&!result&&!finishReport&&now-go-raw*1000<FINISH_WAIT_MS)return;
  showDelta(Number.isFinite(cmp.duration)?t-cmp.duration:null,now,true);
  splits(lastMatch.crossings,t);L('last').textContent=fmt(t);
- const r={context:measured?finishContext:finishReport.context,key:crypto.randomUUID(),t,estimated:!measured,
+ const r=finishPreview||{context:measured?finishContext:finishReport.context,key:crypto.randomUUID(),t,estimated:!measured,
+   gameGate:game?gateTime:null,
    shareCapture:runCar.shareReady&&measured?'panel-gate':null,
    dir:activeDir,startMethod:runStartMethod,crossings:lastMatch.crossings.slice(),points:runPoints.slice(),telemetry:runTelemetry.slice(),car:runCar,driver:runDriver,date:runDate,gates:liveGates,refs:cmp.online?[cmp.online]:carRuns.filter(x=>cmp.sources.includes(x.id)),comparison:{transient:!!cmp.online,sources:cmp.sources.slice(),splits:cmp.splits.slice(),duration:cmp.duration,pb:cmp.pb,label:compLabel.textContent,mode:cmp.mode}};
  captureOwners.set(r,runPairing);
+ if(waiting){
+  finishPreview=r;
+  L('cancel').disabled=true;
+  const data=analysisData(r,t,true,false);
+  life.send({type:'dd-finish-pending',run:{...data.run},captureLink:runPairing.link})
+    .then(v=>{if(v?.error)throw Error(v.error)}).catch(e=>event('checkpoint-error',{message:e.message}));
+  if(runPairing===pairing){
+   data.run.pendingUntil=Date.now()+DDRaceContext.finishWait*1000;
+   globalThis.DDPostRun?.active(false);
+   globalThis.DDPostRun?.present(data);
+   L('msg').textContent='Awaiting game time…';
+  }
+  return;
+ }
+ const previewed=!!finishPreview;
+ finishPreview=null;r.t=t;r.gameGate=game?gateTime:null;
+ event('live-finish',{elapsed:t,delta:Number.isFinite(cmp.duration)?t-cmp.duration:null,
+   provisionalFinish,estimated:!measured,source:game?'finishTime':measured?'gate':'estimate'},now);
  officialWindow=null;pendingQueue.unshift(r);
  const current=runPairing===pairing;
  setMode('finished',current?'Saving '+fmt(t)+' · Run Analysis available.':'Saving run locally.');
  if(autoArmed&&!$('body').hidden)collapseLauncher();
  if(current){
   if(r.comparison.transient)rivals.hold(r.key,r.refs[0]);
-  globalThis.DDPostRun?.present(analysisData(r,t,true,r.estimated));
+  if(previewed)globalThis.DDPostRun?.confirmed(analysisData(r,t,true,r.estimated));
+  else globalThis.DDPostRun?.present(analysisData(r,t,true,r.estimated));
  }
  if(r.comparison.transient)r.refs=[];
  saveAuto(r);
@@ -637,6 +662,7 @@ liveTimingFrame=function(m,now){
  // The HUD may still update during the short display delay, but no
  // later sample can change the capture or cancel a measured finish.
  const pastGate=provisionalFinish!==null;
+ if(mode==='running')finishClock.sample(m,(now-go)/1000);
  if(mode==='running'&&currentCar()!==runCar?.model){
   if(!pastGate)setMode('idle','Car changed · cancelled.');
   return;
@@ -662,7 +688,9 @@ const domConfirmed=armedSource==='panel'&&!!domGo;
 if((armedSource==='panel'?!domConfirmed:(!fallbackGuard.allows(domGate)||!rising))||(domConfirmed&&(!Number.isFinite(gear)||gear<0))||v>8||m.state?.countdown===true||currentCar()!==armedCar){if(rising)event('live-go-rejected',{direction:activeDir,speed:v,gear,rpm,distance:dist,carLoaded,countdown:m.state?.countdown===true});return;}
 const panelGo=domConfirmed?domGo.goAt:null;runStartMethod=domConfirmed?'Visible Canyon live clock + corroborating panel sequence and telemetry':'Guarded telemetry/GPS fallback · throttle edge at GO';domGo=null;
 event('live-start-trigger',{direction:activeDir,speed:v,gear,rpm,distance:dist,previousNearGapMs:gap},now);
-runGuard.start(domConfirmed);lastInvalidation=null;lastDeltaState=null;deltaHUDStart=[];deltaPaintSignature='';match=cmp.stepper(0);go=Number.isFinite(panelGo)?Math.min(now,panelGo):now;lastStep=0;runContext=DDRaceContext.start(m);finishContext=null;runCar={model:armedCar,shareReady:domConfirmed&&Number.isFinite(m.carKey)&&Number.isSafeInteger(m.events?.resets)&&m.events.resets>=0,key:m.carKey??carInfo?.carKey,name:carInfo?.carModel===loadedCar&&carInfo?.carKey===m.carKey?carInfo?.name:undefined,info:carInfo?.carModel===loadedCar&&carInfo?.carKey===m.carKey?carInfo:null};runDriver=driverName;runPairing=pairing;runDate=new Date().toISOString();runTelemetry=[];runTelemetryAt=-Infinity;launchPos=pos.slice(0,3);event('live-go',{direction:activeDir,comparison:cmp.mode,ecoDelta:displayBudget.deltaMode==='Eco',deltaMode:displayBudget.deltaMode,source:armedSource==='panel'?'canyon-panel':'telemetry-gps-fallback'},now);baseResets=Number(m.events?.resets)||0;setMode('running','GO · reference matching');showDelta(Number.isFinite(cmp.duration)?0:null,now,true);event('delta-visibility',{barHidden:design.dHideBar,textHidden:design.dHideText,deadband:0,opacity:design.dopacity,masterOpacity,hudHidden,reference:Number.isFinite(cmp.duration)},now);updateReady();if(!$('body').hidden)collapseLauncher();}
+runGuard.start(domConfirmed);lastInvalidation=null;lastDeltaState=null;deltaHUDStart=[];deltaPaintSignature='';match=cmp.stepper(0);go=Number.isFinite(panelGo)?Math.min(now,panelGo):now;lastStep=0;runContext=DDRaceContext.start(m);finishContext=null;runCar={model:armedCar,shareReady:domConfirmed&&Number.isFinite(m.carKey)&&Number.isSafeInteger(m.events?.resets)&&m.events.resets>=0,key:m.carKey??carInfo?.carKey,name:carInfo?.carModel===loadedCar&&carInfo?.carKey===m.carKey?carInfo?.name:undefined,info:carInfo?.carModel===loadedCar&&carInfo?.carKey===m.carKey?carInfo:null};runDriver=driverName;runPairing=pairing;runDate=new Date().toISOString();runTelemetry=[];runTelemetryAt=-Infinity;launchPos=pos.slice(0,3);event('live-go',{direction:activeDir,comparison:cmp.mode,ecoDelta:displayBudget.deltaMode==='Eco',deltaMode:displayBudget.deltaMode,source:armedSource==='panel'?'canyon-panel':'telemetry-gps-fallback'},now);baseResets=Number(m.events?.resets)||0;setMode('running','GO · reference matching');showDelta(Number.isFinite(cmp.duration)?0:null,now,true);event('delta-visibility',{barHidden:design.dHideBar,textHidden:design.dHideText,deadband:0,opacity:design.dopacity,masterOpacity,hudHidden,reference:Number.isFinite(cmp.duration)},now);updateReady();if(!$('body').hidden)collapseLauncher();
+finishClock=DDRaceContext.finishClock(m);
+}
 const t=(now-go)/1000;
 const reset=(Number(m.events?.resets)||0)-baseResets;
 if(!pastGate){
@@ -677,6 +705,7 @@ if(now-lastStep<20&&lastStep!==0)return;
 lastStep=now;
 const p=[t,...pos.slice(0,3),m.speed,m.airborne?1:0,reset];
 if(pastGate){
+ if(finishPreview)return;
  if(reset===prevPoint[6]&&m.carKey===runCar.key)showDelta(match.step(p).delta,now);
  return;
 }
@@ -692,6 +721,7 @@ if(prevPoint&&prevPoint[6]===p[6]&&lastMatch.crossings.length===4){
  if(cross!==null){
   provisionalFinish=cross;
   finishContext={...runContext.snapshot(true),...DDWeek.atCrossing(t,cross)};
+  if(finishClock.waiting(t,cross+.01)){finishLive(now);return;}
  }
 }
 prevPoint=p;const launching=lastMatch.reason.startsWith('Launch');const displayDelta=launching&&Number.isFinite(cmp.duration)?0:lastMatch.delta;if(provisionalFinish===null){const abort=runGuard.delta(displayDelta,now,t,cmp.duration,lastMatch.reason==='Matched');if(abort){invalidateRun(abort,now,displayDelta);return;}}const deltaState=Number.isFinite(displayDelta)?'valid':'unmatched';if(deltaState!==lastDeltaState){lastDeltaState=deltaState;event('delta-reference-state',{state:deltaState,reason:lastMatch.reason,elapsed:t,barHidden:B('bar').hidden||B('bar').classList.contains('anchor-only'),hostDisplay:dh.style.display,muted:dh.hasAttribute('data-dd-muted')},now);}showDelta(displayDelta,now,t===0||old!==lastMatch.crossings.length);if(recording&&now-lastTrace>=200&&liveTrace.length<3000){lastTrace=now;liveTrace.push([num(now-started.perf),num(m.time),num(t),num(displayDelta),num(lastMatch.referenceTime),lastMatch.sector,launching?'Launch — waiting for movement':lastMatch.reason]);}if(old!==lastMatch.crossings.length)splits(lastMatch.crossings,null);if(now-lastPaint<2){const msg=L('msg'),text=launching?'Launch · waiting for movement':provisionalFinish!==null?'Finish gate passed · confirm official time':`S${lastMatch.sector+1}/5 · ${lastMatch.reason}`;if(msg.textContent!==text)msg.textContent=text;}}
@@ -967,7 +997,7 @@ life.interval(()=>{
   finishReport={at:now,context:{...runContext.snapshot(true),...DDWeek.stamp()}};
  }
  if(provisionalFinish!==null){
-  if(finishReport||now-go-provisionalFinish*1000>=FINISH_WAIT_MS)finishLive(now);
+  finishLive(now);
   return;
  }
  // The result flag can precede the last telemetry sample. Give the gate
