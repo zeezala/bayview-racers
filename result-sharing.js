@@ -100,6 +100,7 @@ const DDShareDemo = (() => {
       }
       throw e;
     }
+    if(sampleClock)value.bopDiagnostics=response.ok&&response.headers?.get?.('X-BVR-Bop-Diagnostics')==='1';
     if(sampleClock&&response.ok){
       const header=response.headers?.get?.('X-BVR-Server-Now-Ms');
       const serverNowMs=Number(header);
@@ -144,9 +145,39 @@ const DDShareDemo = (() => {
     }
   }
 
-  function preparePairing() {
+  const gridOfferKey=boardKey+'GridOfferV1';
+  function canExtendReferences(board){
+    const p=board?.profile;
+    return !!(board?.enabled && board.automatic && board.withAnalysis && board.weeklyConsent &&
+      board.highwayConsent && p?.dev && p.link && p.readRecords && p.shareRecords && !p.referenceScope);
+  }
+  function preparePairing(details) {
     // Retry on first use after an interrupted upgrade. No network request.
-    return serial(() => vault.maintain()).catch(() => {});
+    return serial(async()=>{
+      await vault.maintain();
+      if(details?.reason!=='update')return;
+      const data=await chrome.storage.local.get([boardKey,gridOfferKey]),board=data[boardKey];
+      if(canExtendReferences(board)&&data[gridOfferKey]?.link!==board.profile.link)
+        await chrome.storage.local.set({[gridOfferKey]:{link:board.profile.link,pending:true}});
+    }).catch(() => {});
+  }
+
+  // Serialized across game tabs. A pending invitation is not a grant. Recheck
+  // the live connection after the game establishes that the car is stationary.
+  async function gridOffer(message){
+    const data=await chrome.storage.local.get([boardKey,gridOfferKey]);
+    const board=data[boardKey],offer=data[gridOfferKey];
+    if(!canExtendReferences(board)||offer?.link!==board.profile.link||offer.link!==message.link)
+      return {show:false};
+    if(message.action==='claim'&&offer.pending===true){
+      await chrome.storage.local.set({[gridOfferKey]:{link:offer.link,pending:false}});
+      return {show:true};
+    }
+    if(message.action==='allow'&&offer.pending===false&&message.confirmed===true){
+      const result=await settings({extendReferences:true,link:offer.link,confirmed:true,consentScope:broadScope});
+      return {accepted:result.referenceScope===broadScope};
+    }
+    return {show:false};
   }
   const courses = new Set(['uphill', 'downhill-no-jump', 'downhill-with-jump','highway']);
 
@@ -211,6 +242,9 @@ const DDShareDemo = (() => {
   // Called in the same queue as pairing and save. A complete history replaces
   // stale entries, including results that are no longer public.
   const validOwner=id=>Number.isSafeInteger(id)&&id>0;
+  // Negotiate only on authenticated history reads. Never add a request or
+  // block a private save just to report an optional diagnostic.
+  let diagnosticLink;
   async function historyFor(value,{checkDriver=false,timeout=10000,report}={}){
     const {results,owner}=await boardRequest('GET',null,value,'results',checkDriver,timeout);
     if(!Array.isArray(results))throw Error('Missing receipts');
@@ -254,6 +288,7 @@ const DDShareDemo = (() => {
         includeTime(times,{...row,weekId:receiptWeek(row)});
       }
       await remember(value,times,rejected,privateRuns);
+      diagnosticLink=value.bopDiagnostics?value.profile.link:undefined;
     }
     return results;
   }
@@ -331,10 +366,21 @@ const DDShareDemo = (() => {
     if (Object.hasOwn(message,'connect') || (!value.board && !Object.hasOwn(message,'pairCode') && Object.hasOwn(message,'automatic')))
       throw Error('Connect your Bayview Racers profile first.');
     const link = value.profile?.link;
-    const target = link ? {link,stableOwner:validOwner(value.profile.owner),readRecords:!!value.profile.readRecords,shareRecords:!!value.profile.shareRecords,nickname:value.profile.nickname,dev:!!value.profile.dev,needsConsent:value.needsConsent,highwayConsent:value.highwayConsent} : {};
+    const target = link ? {link,referenceScope:value.profile.referenceScope,stableOwner:validOwner(value.profile.owner),readRecords:!!value.profile.readRecords,shareRecords:!!value.profile.shareRecords,nickname:value.profile.nickname,dev:!!value.profile.dev,needsConsent:value.needsConsent,highwayConsent:value.highwayConsent} : {};
     if (link && !value.profile.credentialId && message.unpair !== true &&
-        (message.recordOption || Object.hasOwn(message,'automatic') || Object.hasOwn(message,'pairCode')))
+        (message.recordOption || message.extendReferences || Object.hasOwn(message,'automatic') || Object.hasOwn(message,'pairCode')))
       throw Error('Device unavailable. Retry Website connection.');
+    // A one-click choice in Website connection, never part of startup or an update.
+    // Leave pairing, automatic uploads, receipts and the retry queue untouched.
+    if(message.extendReferences===true){
+      if(!link||link!==message.link||!target.dev||value.ownerConflict||!value.automatic||
+         !target.highwayConsent||!target.readRecords||!target.shareRecords||
+         message.confirmed!==true||message.consentScope!==broadScope||
+         ['unpair','automatic','pairCode','recordOption','connect','allOnline'].some(k=>Object.hasOwn(message,k)))
+        throw Error('Check Website connection before sharing more references.');
+      if(target.referenceScope!==broadScope)await consentForBoard(value);
+      return {...target,board:true,automatic:true,connected:true,referenceScope:broadScope};
+    }
     if(message.recordOption){
       const option=message.recordOption;
       if(!['readRecords','shareRecords'].includes(option)||!link||link!==message.link||!target.dev||
@@ -377,6 +423,9 @@ const DDShareDemo = (() => {
         profile:secured
       },{[bestKey]:null,[retryKey]:null,[statusKey]:null}));
       schedule([]);
+      if(automatic&&message.allOnline&&message.consentScope===broadScope){
+        try{await consentForBoard(await state(true))}catch{ /* Keep the narrower scope until the driver chooses to retry. */ }
+      }
       return settings({probe:true});
     }
     if (message.unpair === true) {
@@ -385,6 +434,7 @@ const DDShareDemo = (() => {
       const device = await vault.deviceFor(value.profile).catch(() => null);
       await DDDB.changePairing({enabled:false,automatic:false},{[bestKey]:null,[retryKey]:null,[statusKey]:null});
       schedule([]);
+      diagnosticLink=undefined;
       await vault.prune();
       // Always allow offline disconnect. The web profile can revoke an unreachable device.
       try {
@@ -410,6 +460,7 @@ const DDShareDemo = (() => {
         if(!link||!value.profile?.dev)throw Error('Pair with your profile first.');
         target.readRecords=value.profile.readRecords=message.automatic;
         target.shareRecords=value.profile.shareRecords=message.automatic;
+        if(!message.automatic){delete value.profile.referenceScope;delete target.referenceScope}
       }
       value.automatic = message.automatic;
       if(link){
@@ -420,6 +471,10 @@ const DDShareDemo = (() => {
         {...(!value.automatic?{[retryKey]:null,[statusKey]:null}:{}),[boardKey]: {enabled:true, automatic:value.automatic, highwayConsent:value.automatic, weeklyConsent:value.automatic, withAnalysis:!!value.profile?.dev && value.automatic, ...(link?{profile:value.profile}:{})}} :
         {[key]: {automatic:value.automatic, posted:value.posted}});
       if(value.board&&!value.automatic)schedule([]);
+      if(message.allOnline&&value.automatic&&message.consentScope===broadScope){
+        try{await consentForBoard(value);target.referenceScope=value.profile.referenceScope=broadScope}
+        catch{ /* No acknowledgement means no broader consent. */ }
+      }
     }
     if (message.probe === true && value.board) {
       try {
@@ -535,11 +590,67 @@ const DDShareDemo = (() => {
     return value.policy?.referenceBuilds?.includes(run.captureVersion) ??
       (run.captureVersion===chrome.runtime.getManifest().version);
   }
+  const broadScope='leaderboard-v1';
+  async function consentForBoard(value){
+    const reply=await boardRequest('POST',{consent:true,consentScope:broadScope},value,'reference/consent');
+    if(reply?.confirmed!==true)throw Error('Telemetry consent not confirmed. Retry in Website connection.');
+    const saved=(await chrome.storage.local.get(boardKey))[boardKey];
+    if(!value.profile?.link||saved?.profile?.link!==value.profile.link||!saved.profile.shareRecords)
+      throw Error('Connection changed');
+    saved.profile.referenceScope=broadScope;
+    await chrome.storage.local.set({[boardKey]:saved});
+  }
+  function stableBop(run){
+    const first=DDRaceContext.clean(run.bop);
+    if(!first)return null;
+    const steps=run.bopChanges??[];
+    if(!Array.isArray(steps)||steps.length>16)return null;
+    for(const entry of steps){
+      const step=DDRaceContext.clean(entry?.bop);
+      if(!step||!Number.isSafeInteger(entry.frame)||entry.frame<0)return null;
+      if(['active','engine','mass','yaw','nos','governorOff'].some(k=>first[k]!==step[k]))return false;
+    }
+    return true;
+  }
+  async function leaderboard(message){
+    const value=await state(true),profile=value.profile;
+    if(!profile?.dev||!profile.link||value.ownerConflict)throw Error('Connect account first.');
+    const {course,carKey,weekId,id}=message,detail=message.type==='dd-leaderboard-reference';
+    const positive=n=>Number.isSafeInteger(n)&&n>0;
+    const week=n=>Number.isSafeInteger(n)&&n>=0;
+    if(!courses.has(course)||!Object.hasOwn(DD1250Core.models,carKey)||
+      !(weekId===null||week(weekId))||detail&&!positive(id))throw Error('Invalid leaderboard selection');
+    const filter={course,carKey,weekId};
+    let data;
+    try{
+      data=await boardRequest('POST',detail?{...filter,id}:filter,value,detail?'leaderboard/reference':'leaderboard');
+    }catch(e){
+      if(['HTTP_409','HTTP_404'].includes(e.reason))throw Error('Result changed or telemetry no longer shared.');
+      throw Error('Leaderboard unavailable. Check your connection.');
+    }
+    const current=await state(true);
+    if(current.ownerConflict||current.profile?.link!==profile.link||!current.profile.dev)throw Error('Connection changed');
+    if(data?.course!==course||data.carKey!==carKey||data.weekId!==weekId||!week(data.currentWeek)||data.currentWeek>10000)
+      throw Error('Leaderboard changed');
+    function clean(r){
+      if(!positive(r?.id)||!positive(r.rank)||!positive(r.timeMs)||!week(r.weekId)||
+         (weekId===null?r.weekId===0:r.weekId!==weekId)||typeof r.driver!=='string'||
+         typeof r.mine!=='boolean'||typeof r.hasReference!=='boolean')throw Error('Invalid leaderboard row');
+      return {id:r.id,driver:r.driver.slice(0,40),timeMs:r.timeMs,rank:r.rank,weekId:r.weekId,
+        mine:r.mine,hasReference:r.hasReference,bop:DDRaceContext.clean(r.bop),
+        bopStable:typeof r.bopStable==='boolean'?r.bopStable:null};
+    }
+    if(!detail)return {...filter,currentWeek:data.currentWeek,rows:data.rows.map(clean)};
+    const row=clean(data.row);
+    if(row.id!==id||!row.hasReference||!data.reference)throw Error('Result changed or telemetry no longer shared.');
+    return {...filter,currentWeek:data.currentWeek,row,reference:data.reference};
+  }
   async function sendReference(value,item,run,id){
     const {runId,course,carKey}=item;
     const reference=fullReference(run);
     if(JSON.stringify(reference).length>1450000)throw Error('Recording too large');
-    const reply=await boardRequest('POST',{id,runId,course,carKey,consent:true,reference},value,'reference/share');
+    const reply=await boardRequest('POST',{id,runId,course,carKey,consent:true,reference,
+      ...(value.profile.referenceScope===broadScope?{consentScope:broadScope,bopStable:stableBop(run)}:{})},value,'reference/share');
     if(reply.shared!==true||reply.id!==id)throw Error('Reference not confirmed');
   }
   async function records(message){
@@ -584,6 +695,8 @@ const DDShareDemo = (() => {
           result.finishedAt=run.finishedAt;
           result.weekId=item.weekId;
           result.bop=DDRaceContext.clean(run.bop);
+          if(!result.bop&&value.bopDiagnostics&&DDRaceContext.missingReason(run.bopReason))
+            result.bopReason=run.bopReason;
         }
       }
       const reply = await boardRequest('POST', result, value, resource);
@@ -932,6 +1045,7 @@ const DDShareDemo = (() => {
       if(!item||!eligible(item,value)||await DDIntegrity.verify(run)!=='matched')throw Error('Original capture required');
       const records=await bests(value,item.carKey);
       if(records.some(best=>best.runId===run.id))throw Error('Best time changed. Refresh the list.');
+      value.bopDiagnostics=!!diagnosticLink&&diagnosticLink===value.profile.link;
       await post(item,value,run,'private');
       return {saved:true};
     }
@@ -978,5 +1092,5 @@ const DDShareDemo = (() => {
     return {};
   }
 
-  return {serial, preparePairing, resumeRetries, courseFor, request, saved, batch, analysisTrace, syncDriver, records, fullReference};
+  return {serial, preparePairing, gridOffer, resumeRetries, courseFor, request, saved, batch, analysisTrace, syncDriver, records, leaderboard, fullReference};
 })();

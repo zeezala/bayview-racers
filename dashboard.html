@@ -18,15 +18,15 @@
     <section id="settings">
       <div class="panel settings">
         <h2>Import & export</h2>
-        <p>Save runs, references and HUD settings to a file on this device. Your website connection stays on this device.</p>
+        <p>Back up runs, HUD settings and saved references. Temporary Canyon selections and online comparisons are not exported. Your website connection stays on this device.</p>
         <button id="backup">Export full backup (.json.gz)</button>
         <button id="preset">Export HUD preset</button>
         <hr>
         <label>Choose file<input id="file" type="file" accept=".json,.gz,application/json,application/gzip"></label>
-        <label>Import mode<select id="importMode"><option value="" selected disabled>Choose import action…</option><option value="runs">Import runs only (friends / shared files)</option><option value="restore">Restore my full backup (merge)</option><option value="replace">Restore exact snapshot (replace current runs)</option><option value="hud">Restore HUD only from full backup</option><option value="preset">Import HUD preset (appearance only)</option></select></label>
+        <label>Import mode<select id="importMode"><option value="" selected disabled>Choose import action…</option><option value="runs">Import runs only (friends / shared files)</option><option value="restore">Restore my full backup (merge)</option><option value="own">Restore my runs only (keep settings)</option><option value="replace">Restore exact snapshot (replace current runs)</option><option value="hud">Restore HUD only from full backup</option><option value="preset">Import HUD preset (appearance only)</option></select></label>
         <p id="fileInfo" class="muted" role="status">Choose a file to see its contents.</p>
         <button id="import">Import file</button>
-        <p class="muted">Imports merge runs without deleting your current history. Identical runs are skipped even if their IDs differ. Restore replaces your saved settings and references. Exact snapshot additionally replaces all current runs; shared imports never change your personal records or settings. Close the game before restoring or importing a preset, then reopen it.</p>
+        <p class="muted">Imports merge runs without deleting your current history. Identical runs are skipped even if their IDs differ. Restore replaces your saved settings and references. Exact snapshot replaces this profile’s runs. Only verified matching originals keep their upload eligibility. Shared imports never change your personal records or settings. Close the game before restoring or importing a preset, then reopen it.</p>
         <p id="backupReport" role="status" class="muted"></p>
       </div>
       <div class="panel settings">

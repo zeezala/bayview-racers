@@ -67,7 +67,7 @@ MOCK = """
             if (m.pairCode==='DEV-1234567890ABCDEF1234' && m.confirmed && m.dev) {
                 window.pairRequest=m;
                 board=true;automatic=!!m.automatic;profile={nickname:'DevPilot',link:'devFixture',dev:true,
-                    highwayConsent:automatic, readRecords:automatic, shareRecords:automatic};
+                    highwayConsent:automatic, readRecords:automatic, shareRecords:automatic, referenceScope:m.consentScope};
             }
             if (m.pairCode==='ABCDEF123456' && m.confirmed) {
                 board=true;automatic=false;profile={nickname:'TestPilot',link:'fixture'};
@@ -287,7 +287,8 @@ def upload_overview(page):
     def mark(key):
         return page.locator('[data-run="'+key+'"] .badge')
 
-    expect(page.locator('.preview')).to_have_text('Pilot')
+    expect(page.locator('.preview')).to_have_text('Online')
+    expect(page.locator('.preview')).to_have_attribute('data-tip','Pilot')
     choose('races','')
     choose('course','highway')
     expect(page.locator('[data-run]')).to_have_count(2)
@@ -340,7 +341,7 @@ def upload_overview(page):
     retry.click()
     expect(mark('old')).to_have_text('Best upload')
     page.evaluate("window.uploads=null;document.dispatchEvent(new Event('visibilitychange'))")
-    expect(page.locator('.preview')).to_have_text('Local')
+    expect(page.locator('.preview')).to_have_text('Offline')
     expect(page.locator('.badge.best,.badge.private,.badge.uploaded,.badge.rejected')).to_have_count(0)
     assert page.evaluate('shareCalls') == []
     print("PASS Grid uploads by model, course and week, ties, legacy, private, rejection, restoration, retry and unpaired")
@@ -448,7 +449,7 @@ def in_game_settings(page):
     editor.locator("#autoBestAllow").click()
     expect(editor.locator("#bestSharing")).to_contain_text("DevPilot")
     expect(toggle).to_be_checked()
-    assert frame.evaluate("pairRequest.allOnline && pairRequest.automatic && pairRequest.withAnalysis && pairRequest.confirmed") is True
+    assert frame.evaluate("pairRequest.allOnline && pairRequest.consentScope==='leaderboard-v1' && pairRequest.automatic && pairRequest.withAnalysis && pairRequest.confirmed") is True
     toggle.click()
     expect(toggle).not_to_be_checked()
     toggle.click()

@@ -29,7 +29,7 @@ function updateLauncherOpacity(){
  $('toggle').style.setProperty('--dd-toggle-hover',String(Math.max(.75,opacity)));
 }
 const quickTargets=[];
-let syncDriving=()=>{};
+let mapZone=false,syncDriving=()=>{};
 function applyQuick(){
  syncDriving();
  updateLauncherOpacity();
@@ -57,7 +57,7 @@ life.get(['ddMasterOpacity','ddHudHidden','ddEcoDelta','ddPerformance']).then(s=
 life.storageOn((changes,area)=>{
  if(area!=='local')return;
  if(changes.ddPerformance)setBudget(changes.ddPerformance.newValue,changes.ddEcoDelta?.newValue);
- else if(changes.ddEcoDelta)setBudget({drivingMode:displayBudget.drivingMode},changes.ddEcoDelta.newValue);
+ else if(changes.ddEcoDelta)setBudget({mapMode:displayBudget.mapMode,drivingMode:displayBudget.drivingMode},changes.ddEcoDelta.newValue);
  if(changes.ddMasterOpacity){masterOpacity=readMaster(changes.ddMasterOpacity.newValue);applyQuick();}
  if(changes.ddHudHidden){hudHidden=changes.ddHudHidden.newValue===true;applyQuick();}
 });
@@ -87,6 +87,9 @@ const columns=DDFeed.columns;
 function event(type,value,now=performance.now()) {diagEvent(type,value,now);if(!recording||events.length>=UI_MAX)return;events.push({type,receivedMs:num(now-started.perf),gameTime:num(latest?.time),frame:num(latest?.frame),pos:vec(latest?.pos),value});}
 function signature(m){const s=m.state||{},r=m.race||{};return JSON.stringify({world:s.world,driving:s.driving,menu:s.menu,race:s.race,roam:s.roam,network:s.network,countdown:s.countdown,finished:s.finished,kind:r.kind,name:r.name==='Deadfall Junction'?r.name:undefined,reverse:r.reverse,track:m.track,map:m.map,carModel:m.carModel,carKey:m.carKey});}
 life.on(window,'message',e=>{if(e.origin!==location.origin||e.source!==window)return;const m=e.data;if(!m||typeof m!=='object')return;if(m.nfsu2==='car-info'){carInfo=DDFeed.info(m);return;}if(m.nfsu2!=='car')return;const now=performance.now();lastCar=now;count++;latest=m;try{sampleRaceDiagnostic(m,now);recent.sample(now,m,()=>compact(m,now,now),signature);}catch(e){console.warn('[Bayview Racers] diagnostic sample skipped',e);}if(typeof joinLockFrame==='function')joinLockFrame(m,now);if(typeof liveTimingFrame==='function')liveTimingFrame(m,now);try{highway?.sample(m,now);}catch(e){life.report(e);}
+if(visual.mapEnabled&&visual.mapOpacity>0&&mapZone!==DDMinimap.supported(m)){
+ try{syncDriving()}catch(e){life.report(e)}
+}
 if(racingLine?.sample)try{racingLine.sample(m,now);}catch(e){life.report(e);racingLine.stop();}
 if(!recording)return;const sig=signature(m);if(sig!==lastSignature){lastSignature=sig;if(uiEnabled)event('feed-state',JSON.parse(sig),now);}
 // Preserve all incoming frames at low speed for launch calibration; 50 Hz elsewhere.
@@ -301,6 +304,14 @@ const FINISH_WAIT_MS=600;
 let ld=null,saved=[],mode='idle',cmp=null,liveGates=null,match=null,go=null,baseResets=0,prevThrottle=0,prevPoint=null,lastStep=0,lastPaint=-Infinity,provisionalFinish=null,finishReport=null,lastMatch=null,uiInitiallyVisible=false,launchPos=null,runPoints=[],pendingResult=null,dirLast={},activeDir=null,settings={direction:'auto',comparison:'best',autoMigration:true,autoArm:true};
 let pendingQueue=[],savingResults=new Set(),officialWindow=null,referenceReload=false;
 let driverName='',pairing={link:null},pairingNotified=false;
+let gridOffer=null;
+function scheduleGridOffer(offer){
+ if(!offer?.pending||!offer.link||offer.link!==pairing.link||gridOffer?.link===offer.link)return;
+ gridOffer=createGridOffer(life,offer.link,()=>pairing.link===offer.link&&!document.hidden&&ld&&
+   liveCar()&&!joinBlocked(latest)&&!latest.state?.race&&!latest.state?.countdown&&
+   latest.speed<1&&mode==='idle'&&!joinIntent&&!raceEditorActive()&&!editorFrame&&
+   !recording&&!restorePending&&!restoreLoading&&!pendingResult);
+}
 // Only new runs take the paired name. A legacy backup cannot change the active account.
 function pairedDriver(board){
  const profile=board?.enabled===true?board.profile:null;
@@ -310,6 +321,10 @@ function updateDriver(board){
  driverName=pairedDriver(board);
  const link=board?.enabled===true?board.profile?.link:board?.enabled===false?board.guestLink:null;
  const captureLink=typeof link==='string'?link:null;
+ if(gridOffer&&(gridOffer.link!==captureLink||board?.profile?.referenceScope||
+    !board?.profile?.shareRecords||!board.automatic)){
+   gridOffer.stop();gridOffer=null;
+ }
  if(pairing.link===captureLink)return;
  // Identity also invalidates old asynchronous replies after a switch back to the same account.
  pairing={link:captureLink};
@@ -331,8 +346,9 @@ function armClockWake(queue){
  };
  clockWake=life.timeout(wake,Math.max(0,job.due-Date.now())+500);
 }
-life.get(['bvrSeason1Board','bvrSeason1BoardAutoRetryV1']).then(s=>{
+life.get(['bvrSeason1Board','bvrSeason1BoardAutoRetryV1','bvrSeason1BoardGridOfferV1']).then(s=>{
  if(!pairingNotified)updateDriver(s.bvrSeason1Board);
+ scheduleGridOffer(s.bvrSeason1BoardGridOfferV1);
  if(!queueNotified)armClockWake(s.bvrSeason1BoardAutoRetryV1);
 }).catch(life.report);
 life.storageOn((changes,area)=>{
@@ -340,6 +356,7 @@ life.storageOn((changes,area)=>{
   pairingNotified=true;
   updateDriver(changes.bvrSeason1Board.newValue);
  }
+ if(area==='local'&&changes.bvrSeason1BoardGridOfferV1)scheduleGridOffer(changes.bvrSeason1BoardGridOfferV1.newValue);
 });
 // Pairing belongs to the save request only, never to portable runs or diagnostic recovery.
 const captureOwners=new WeakMap();
@@ -674,7 +691,7 @@ if(prevPoint&&prevPoint[6]===p[6]&&lastMatch.crossings.length===4){
  const cross=E.cross(prevPoint,p,liveGates[5]);
  if(cross!==null){
   provisionalFinish=cross;
-  finishContext={...runContext.snapshot(),...DDWeek.atCrossing(t,cross)};
+  finishContext={...runContext.snapshot(true),...DDWeek.atCrossing(t,cross)};
  }
 }
 prevPoint=p;const launching=lastMatch.reason.startsWith('Launch');const displayDelta=launching&&Number.isFinite(cmp.duration)?0:lastMatch.delta;if(provisionalFinish===null){const abort=runGuard.delta(displayDelta,now,t,cmp.duration,lastMatch.reason==='Matched');if(abort){invalidateRun(abort,now,displayDelta);return;}}const deltaState=Number.isFinite(displayDelta)?'valid':'unmatched';if(deltaState!==lastDeltaState){lastDeltaState=deltaState;event('delta-reference-state',{state:deltaState,reason:lastMatch.reason,elapsed:t,barHidden:B('bar').hidden||B('bar').classList.contains('anchor-only'),hostDisplay:dh.style.display,muted:dh.hasAttribute('data-dd-muted')},now);}showDelta(displayDelta,now,t===0||old!==lastMatch.crossings.length);if(recording&&now-lastTrace>=200&&liveTrace.length<3000){lastTrace=now;liveTrace.push([num(now-started.perf),num(m.time),num(t),num(displayDelta),num(lastMatch.referenceTime),lastMatch.sector,launching?'Launch — waiting for movement':lastMatch.reason]);}if(old!==lastMatch.crossings.length)splits(lastMatch.crossings,null);if(now-lastPaint<2){const msg=L('msg'),text=launching?'Launch · waiting for movement':provisionalFinish!==null?'Finish gate passed · confirm official time':`S${lastMatch.sector+1}/5 · ${lastMatch.reason}`;if(msg.textContent!==text)msg.textContent=text;}}
@@ -947,7 +964,7 @@ life.interval(()=>{
  }
  if(visible&&!uiInitiallyVisible&&!finishReport&&lastMatch?.crossings.length===4&&latest?.pos&&
     Math.hypot(latest.pos[0]-liveGates[5].center[0],latest.pos[1]-liveGates[5].center[1])<120){
-  finishReport={at:now,context:{...runContext.snapshot(),...DDWeek.stamp()}};
+  finishReport={at:now,context:{...runContext.snapshot(true),...DDWeek.stamp()}};
  }
  if(provisionalFinish!==null){
   if(finishReport||now-go-provisionalFinish*1000>=FINISH_WAIT_MS)finishLive(now);
@@ -981,7 +998,7 @@ function editorLayout({cfg,settings,design,visual,editorPrefs,hudScale,masterOpa
  const g=effectiveGear(cfg),k=baseScale()*hudScale/100;
  const values={...cfg,...design,...visual,...racingLine?.settings(),...displayBudget,profileMode:profileState?.mode==='car'?'Each car keeps its own HUD settings':'One global HUD setting',master:masterOpacity,hide:hudHidden,hudScale,locked:false,unitLocked:editorPrefs.unitAttached!==false,gearLocked:editorPrefs.gearAttached!==false,deltaLinked:editorPrefs.deltaAttached!==false,descs:editorPrefs.descs===true,layoutLocked:!!editorPrefs.layoutLocked,key:DDPopup.key(editorInit?.ddRunAnalysisKey,'F'),...DDPopup.prefs,ui:$('ui').checked,units:cfg.units==='mph'?'mph':'km/h',font:styleNames[Number(cfg.font)-1]||styleNames[3],gearFont:styleNames[Number(g.font)-1]||styleNames[3],gearSize:g.size,gearOpacity:g.opacity,gearColor:g.color,snapSide:cfg.snapSide==='left'?'Left':'Right',dpos:design.dpos==='bottom'?'Bottom':'Top',orientation:design.orientation==='minus-left'?'− left / + right':'+ left / − right',dfont:capFont(design.dfont),sfont:capFont(design.sfont)};
 function timingPosition(h,key,df,w,ht){let p=settings[key]||df,ww=w*k,hh=ht*k;const bottom=p[2]?.startsWith('bottom')||(!p[2]&&p[1]>.5),v=!p[2]&&bottom?1-p[1]:p[1];const off=p[2]?.endsWith('Norm')?v*innerHeight:p[2]?.endsWith('Px')?v*innerHeight/1440:v*Math.max(0,innerHeight-hh);return [(p[0]*Math.max(0,innerWidth-ww)+ww/2)/innerWidth,(bottom?innerHeight-off-hh/2:off+hh/2)/innerHeight];}
-const positions={nit:[visual.nitX,visual.nitY],slip:[visual.slipX,visual.slipY],rev:[visual.revX,visual.revY],speed:[cfg.x,cfg.y],delta:timingPosition(dh,'deltaPos',[.5,.10,'top'],design.dw,design.df+design.dh+14),sector:timingPosition(lh,'sectorsPos',[.025,.30,'top'],design.sw,design.sf*6+design.sg*5+20)};const offsets={unit:offsetFor('unit',cfg).map((v,i)=>v*k/(i?innerHeight:innerWidth)),gear:offsetFor('gear',cfg).map((v,i)=>v*k/(i?innerHeight:innerWidth)),deltaText:hasDeltaOffset(design)?[(design.dtextDX-design.dw/2)*k/innerWidth,(design.dtextDY-(design.df+design.dh)/2)*k/innerHeight]:[0,-.045]};
+const positions={nit:[visual.nitX,visual.nitY],slip:[visual.slipX,visual.slipY],map:[visual.mapX,visual.mapY],rev:[visual.revX,visual.revY],speed:[cfg.x,cfg.y],delta:timingPosition(dh,'deltaPos',[.5,.10,'top'],design.dw,design.df+design.dh+14),sector:timingPosition(lh,'sectorsPos',[.025,.30,'top'],design.sw,design.sf*6+design.sg*5+20)};const offsets={unit:offsetFor('unit',cfg).map((v,i)=>v*k/(i?innerHeight:innerWidth)),gear:offsetFor('gear',cfg).map((v,i)=>v*k/(i?innerHeight:innerWidth)),deltaText:hasDeltaOffset(design)?[(design.dtextDX-design.dw/2)*k/innerWidth,(design.dtextDY-(design.df+design.dh)/2)*k/innerHeight]:[0,-.045]};
  return {values,positions,offsets};
 }
 function editorState(){
@@ -1007,7 +1024,7 @@ async function commitEditor(msg){if(!editorBaseline)return;const b=editorBaselin
  if(changed('dpos'))design.dpos=v.dpos==='Bottom'?'bottom':'top';if(changed('orientation'))design.orientation=v.orientation==='− left / + right'?'minus-left':'plus-left';for(const f of ['dfont','sfont'])if(changed(f)&&typeof v[f]==='string'&&fonts[v[f].toLowerCase()])design[f]=v[f].toLowerCase();
  for(const [name,key,w,h] of [['delta','deltaPos',design.dw,design.df+design.dh+14],['sector','sectorsPos',design.sw,design.sf*6+design.sg*5+20]])if(moved(name)&&safePair(pos[name])){settings[key]=[clamp((pos[name][0]*innerWidth-w*k/2)/Math.max(1,innerWidth-w*k),0,1),clamp(pos[name][1]-h*k/2/innerHeight,0,1),'topNorm'];}
  if(offsetChanged('deltaText')&&safePair(off.deltaText)){const p=off.deltaText;if(!p.some(Boolean)&&v.deltaLinked!==false){delete design.dtextDX;delete design.dtextDY;}else{design.dtextDX=p[0]*innerWidth/k+design.dw/2;design.dtextDY=p[1]*innerHeight/k+(design.df+design.dh)/2;}}
- const popPatch={};for(const k of ['safeZone','snapToGrid','raceLocked','analysisLocked','raceOpacity','analysisOpacity','hideAnalysis','settingsKey','referenceKey','readyPos','analysisPos','announcementPos','announcementOpacity','announcementSeconds','announcementLocked','hideAnnouncement'])if(JSON.stringify(v[k])!==JSON.stringify(b.values[k]))popPatch[k]=v[k];if(Object.keys(popPatch).length)await DDPopup.update(popPatch);if(changed('master')&&finite(v.master,0,100))masterOpacity=v.master;if(changed('hide'))hudHidden=!!v.hide;for(const [f,key] of [['unitLocked','unitAttached'],['gearLocked','gearAttached'],['deltaLinked','deltaAttached'],['layoutLocked','layoutLocked'],['descs','descs']])if(changed(f))editorPrefs[key]=!!v[f];if(changed('ui'))$('ui').checked=!!v.ui;visual=DDVisual.config({...visual,...DDVisual.sanitize(v),...(moved('rev')&&safePair(pos.rev)?{revX:clamp(pos.rev[0],0,1),revY:clamp(pos.rev[1],0,1)}:{}),...Object.fromEntries(['nit','slip'].flatMap(p=>moved(p)&&safePair(pos[p])?[[p+'X',clamp(pos[p][0],0,1)],[p+'Y',clamp(pos[p][1],0,1)]]:[]))});settings.design=design;cfg.locked=cfg.unitLocked=cfg.gearLocked=true;applyQuick();applySpeed();syncDesign();scaleTiming();saveSpeed();persistSettings();
+ const popPatch={};for(const k of ['safeZone','snapToGrid','raceLocked','analysisLocked','raceOpacity','analysisOpacity','hideAnalysis','settingsKey','referenceKey','readyPos','analysisPos','announcementPos','announcementOpacity','announcementSeconds','announcementLocked','hideAnnouncement'])if(JSON.stringify(v[k])!==JSON.stringify(b.values[k]))popPatch[k]=v[k];if(Object.keys(popPatch).length)await DDPopup.update(popPatch);if(changed('master')&&finite(v.master,0,100))masterOpacity=v.master;if(changed('hide'))hudHidden=!!v.hide;for(const [f,key] of [['unitLocked','unitAttached'],['gearLocked','gearAttached'],['deltaLinked','deltaAttached'],['layoutLocked','layoutLocked'],['descs','descs']])if(changed(f))editorPrefs[key]=!!v[f];if(changed('ui'))$('ui').checked=!!v.ui;visual=DDVisual.config({...visual,...DDVisual.sanitize(v),...(moved('rev')&&safePair(pos.rev)?{revX:clamp(pos.rev[0],0,1),revY:clamp(pos.rev[1],0,1)}:{}),...Object.fromEntries(['nit','slip','map'].flatMap(p=>moved(p)&&safePair(pos[p])?[[p+'X',clamp(pos[p][0],0,1)],[p+'Y',clamp(pos[p][1],0,1)]]:[]))});settings.design=design;cfg.locked=cfg.unitLocked=cfg.gearLocked=true;applyQuick();applySpeed();syncDesign();scaleTiming();saveSpeed();persistSettings();
  const nextBudget=DDPerformance.settings(v);
  const budgetChange=Object.keys(nextBudget).some(k=>nextBudget[k]!==b.values[k]);
  const linePrefs=racingLine&&DDRacingLine.settings(v);
@@ -1074,6 +1091,36 @@ function smoothSlip(raw,previous,enabled){if(!enabled||!previous||!raw.available
 function paintExtras(){const live=liveCar()&&latest?.state?.hudHidden!==true&&!hudHidden&&masterOpacity>0&&(!editorFrame||raceEditorActive()),same=carInfo?.carModel===latest?.carModel&&carInfo?.carKey===latest?.carKey;if(extraCar!==latest?.carKey||!live){nitState=slipState=null;extraCar=latest?.carKey}for(const [p,{host,node}] of Object.entries(extras)){let v=visual,show=live&&v[p+'Enabled'];const attached=p==='nit'?v.nitStyle==='Ring around speed':v.slipStyle==='Speed Side LEDs';if(attached&&!cfg.enabled)show=false;let value=null;if(show&&p==='nit'){value=DD1250Core.nitrous(latest,same?carInfo:null);show=value.available&&(value.installed||!v.nitHideEmptyCar);if(show&&value.installed&&v.nitSmooth&&nitState){value={...value,primary:nitState.primary+(value.primary-nitState.primary)*.5,secondary:nitState.secondary+(value.secondary-nitState.secondary)*.5}}nitState=value;}else if(show){value=DD1250Core.wheelSlip(latest,{selection:v.slipSelection.toLowerCase(),drivetrain:same?carInfo?.drivetrain:null,spinThreshold:v.slipSpin,lockThreshold:v.slipLock,lateralThreshold:v.slipLateral,fullScale:v.slipScale});value=smoothSlip(value,slipState,v.slipSmooth);slipState=value;show=value.available;}const display=show?'block':'none';if(host.style.display!==display)host.style.display=display;if(!show)continue;if(attached){v={...v};v[p+'Width']=Math.max(v[p+'Width'],cfg.size*(p==='nit'?2.5:2.8));v[p+'Height']=Math.max(v[p+'Height'],cfg.size*(p==='nit'?1.4:1));}const k=Math.min(uiScale(),(innerWidth-16)/v[p+'Width'],(innerHeight-16)/v[p+'Height']),w=v[p+'Width']*k,h=v[p+'Height']*k,g=attached?groupGeometry():null;host.style.left=Math.max(0,Math.min(innerWidth-w,(g?g.x+v[p+'DX']*k:v[p+'X']*innerWidth)-w/2))+'px';host.style.top=Math.max(0,Math.min(innerHeight-h,(g?g.y+v[p+'DY']*k:v[p+'Y']*innerHeight)-h/2))+'px';host.style.opacity=masterOpacity/100;if(p==='nit')DDExtra.drawNit(node,v,{...value,digit:digits},k);else DDExtra.drawSlip(node,v,value,k);}}
 // Start timers only for visible groups. The car feed and timing clocks
 // are independent and continue at their original cadence in every mode.
+// The map never supplies samples or coordinates to the timing engine.
+let mapCanvas,mapLast=null;
+function hideMap(){
+ if(mapCanvas)mapCanvas.style.display='none';
+ mapLast=null;
+}
+function paintMap(){
+ const v=visual,m=latest,q=displayBudget.mapMode;
+ if(!mapZone||!v.mapEnabled||!v.mapOpacity||!liveCar()||document.hidden||hudHidden||
+    !masterOpacity||(editorFrame&&!raceEditorActive())||!DDMinimap.supported(m))return hideMap();
+ const k=Math.min(uiScale(),(innerWidth-16)/v.mapWidth,(innerHeight-16)/v.mapHeight);
+ if(k<=0)return hideMap();
+ const race=mode==='running'||mode==='armed',p=m.pos;
+ const last=mapLast;
+ if(last&&last.v===v&&last.q===q&&last.k===k&&last.race===race&&last.opacity===masterOpacity&&
+    last.w===innerWidth&&last.h===innerHeight&&last.yaw===m.yaw&&last.speed===m.speed&&
+    last.x===p[0]&&last.y===p[1]&&last.z===p[2])return;
+ if(!mapCanvas){
+  mapCanvas=document.createElement('canvas');mapCanvas.id='bvr-minimap';
+  mapCanvas.style.cssText='position:fixed;pointer-events:none;z-index:2147483644;transform:translate(-50%,-50%);display:none';
+  life.own(mapCanvas);life.mountOverlay(mapCanvas);
+ }
+ mapLast={v,q,k,race,opacity:masterOpacity,w:innerWidth,h:innerHeight,yaw:m.yaw,speed:m.speed,x:p[0],y:p[1],z:p[2]};
+ if(!DDMinimap.draw(mapCanvas,v,m,k,race,q)){mapCanvas.style.display='none';return}
+ const hw=v.mapWidth*k/2,hh=v.mapHeight*k/2;
+ mapCanvas.style.left=clamp(v.mapX*innerWidth,hw,innerWidth-hw)+'px';
+ mapCanvas.style.top=clamp(v.mapY*innerHeight,hh,innerHeight-hh)+'px';
+ mapCanvas.style.opacity=v.mapOpacity*masterOpacity/10000;
+ mapCanvas.style.display='block';
+}
 const drivingTimers=new Map();
 syncDriving=()=>{
  const visible=!document.hidden&&!hudHidden&&masterOpacity>0&&(!editorFrame||raceEditorActive());
@@ -1085,6 +1132,8 @@ syncDriving=()=>{
   if(visible&&enabled)drivingTimers.set(fn,{id:life.interval(fn,ms),ms});
   if(before||visible&&enabled)fn();
  }
+ mapZone=visual.mapEnabled&&visual.mapOpacity>0&&DDMinimap.supported(latest);
+ schedule(paintMap,mapZone,Math.ceil(1000/DDPerformance.mapHz[displayBudget.mapMode]));
  schedule(paintSpeed,cfg.enabled||cfg.gearEnabled,speedMs);
  schedule(paintRev,visual.revEnabled,otherMs);
  schedule(paintExtras,visual.nitEnabled&&(cfg.enabled||visual.nitStyle!=='Ring around speed')||

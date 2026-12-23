@@ -180,7 +180,7 @@ function install({life,rivals,advanceGridLock,latest,info,compact,blocked,driver
    // The panel corroborates the run. Its disappearance does not set the timestamp.
    if(lastPanelAt===null||now-lastPanelAt>2000||Math.abs(lastPanelSeconds-point[0])>2)r.shareReady=false;
    if(r.ends.length===2)onSectors?.([...r.ends,point[0]],r.refSectors);
-   pending={point,after:p,context:{...r.context.snapshot(),...DDWeek.atCrossing(t,finish.crossing)}};
+   pending={point,after:p,context:{...r.context.snapshot(true),...DDWeek.atCrossing(t,finish.crossing)}};
    notify?.('highway-finish',{elapsed:point[0],shareReady:r.shareReady,sampleGapMs:1000*(t-prev[0]),lastPanelSeconds,
     clockAgeMs:lastPanelAt===null?null:now-lastPanelAt});
   }else if(t>prev[0])r.points.push(p);

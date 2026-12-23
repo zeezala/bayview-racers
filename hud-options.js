@@ -81,6 +81,14 @@ function groups(page,v,wizard=false){
      effects('nit');
      if(wizard&&!ring)group('Position','center-nit');
    }
+ }else if(page==='map'){
+   group('Minimap','mapEnabled'+(v.mapEnabled?' mapShape mapWidth mapHeight mapOpacity':''),true);
+   if(v.mapEnabled){
+     group('View','mapTilt mapRange mapAutoZoom mapRotate mapAnchor mapFade');
+     group('Road & player','mapRoadColor mapRouteColor mapPlayerColor mapRoadWidth mapRoadOpacity mapArrowSize');
+     group('Style','mapOutlineWidth mapOutlineColor mapBackground mapBgColor'+(v.mapMode!=='Eco'?' mapDepth':''));
+     if(v.mapMode==='High')group('Light & blur','mapGlow mapGlowColor mapGlowBlur mapCore mapRoadBlur');
+   }
  }else if(page==='slip'){
    const icon=v.slipStyle==='Traction Warning Icon',monitor=v.slipStyle==='Four Wheel Monitor',side=v.slipStyle==='Speed Side LEDs';
    group('Wheel slip','slipEnabled '+(v.slipEnabled?'slipStyle '+(icon||monitor?'slipSize':'slipWidth slipHeight')+' slipOpacity':''),true);

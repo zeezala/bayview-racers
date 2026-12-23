@@ -87,9 +87,10 @@ pages.racingLine={title:'Racing Line',intro:'Follow a saved lap or choose an onl
   C('lineSlow','Too slow','Pointer to the left of the target range.','#ff9f3c')
  ]]
 ]};
+pages.map={title:'Minimap',intro:'Deadfall Junction only. Follows your car in free roam and races. Hide the original minimap in Game settings (F9).',groups:[["Visibility & geometry","A perspective view of the known Deadfall road. No other world maps yet.",[B("mapEnabled","Show minimap HUD","Only appears near the Deadfall Junction road.",false),S("mapShape","Shape","Choose a borderless ellipse or wide rectangle.","Floating",["Floating", "Wide rectangle"]),R("mapWidth","Width","Independent horizontal size.",620,160,1600,1," px"),R("mapHeight","Height","Independent vertical size.",440,120,1100,1," px"),R("mapTilt","Perspective tilt","Real perspective projection: higher values compress the distant road.",48,0,70,1,"\u00b0"),R("mapRange","Visible range","Approximate distance covered, in world metres.",400,80,1500,1," m"),B("mapAutoZoom","Speed-sensitive zoom","Show more road at higher speeds.",true),B("mapRotate","Heading up","Rotate with the car, or keep world orientation.",true),R("mapAnchor","Player vertical position","Move the arrow lower to see more road ahead.",66,35,78,1,"%"),R("mapFade","Edge softness","0 is a crisp edge, higher values dissolve into transparency.",38,0,90,1,"%"),R("mapRoadBlur","Road edge blur","Softens the road itself, independently of the outer fade. May cost FPS.",0,0,12,1," px")]],["Road & player","Customize the projected road and the live player marker.",[C("mapRoadColor","Free roam road color","Color of the known road outside an event.","#b4c0c8"),C("mapRouteColor","Race route color","Highlighted road when the race is active.","#80ff68"),C("mapPlayerColor","Player arrow color","Independent arrow color.","#ffffff"),R("mapRoadWidth","Road thickness","12 m follows the recorded road width. Increase for a bolder line.",12,5,90,1," m"),R("mapRoadOpacity","Road opacity","Transparency of the road layer.",90,10,100,1,"%"),R("mapOpacity","Map opacity","Overall minimap transparency.",100,10,100,1,"%"),R("mapArrowSize","Arrow size","Size of the player marker.",28,8,90,1," px")]],["Light & depth","Optional glow, raised road, center highlight and background haze.",[R("mapGlow","Glow intensity","Brightness of the soft bloom.",65,0,100,1,"%"),C("mapGlowColor","Glow color","Color of the projected road light.","#80ff68"),R("mapGlowBlur","Glow blur","Spread of the bloom.",18,0,45,1," px"),C("mapOutlineColor","Road edge color","Optional edge around the road itself.","#193529"),R("mapOutlineWidth","Road edge width","0 disables the road outline.",2,0,12,1," m"),R("mapDepth","Road depth","Subtle raised shadow below the road.",3,0,20,1," px"),R("mapCore","Light core","White highlight down the center of the road.",22,0,100,1,"%"),C("mapBgColor","Background color","Optional translucent haze.","#152730"),R("mapBackground","Background opacity","0 leaves only the floating roads.",0,0,90,1,"%")]]]};
 let values={snapToGrid:false,...DDRacingLine.settings(),...DDPerformance.settings()};Object.values(pages).forEach(p=>p.groups.forEach(g=>g[2].forEach(f=>values[f.id]=f.v))); const nav=[
  ['', [['general','Overview'],['performance','Performance']]],
- ['DRIVING HUD',[['speed','Speed'],['gear','Gear'],['assist','Gear assist'],['rev','Rev meter'],['nit','Nitrous'],['slip','Wheel Slip']]],
+ ['DRIVING HUD',[['speed','Speed'],['gear','Gear'],['assist','Gear assist'],['rev','Rev meter'],['nit','Nitrous'],['slip','Wheel Slip'],['map','Minimap']]],
  ['RACE HUD',[['delta','Delta bar'],['sector','Sector box'],['racingLine','Racing Line']]],
  ['', [['popup','Pop-up Windows'],['presets','HUD presets'],['colors','Global Colors'],['data','Database & backup'],['website','Website connection'],['diag','Diagnostics']]]
 ];
@@ -186,6 +187,11 @@ function appendOptions(container,page,wizard=false){
      box.append(el('div','line-info','Your speed vs. the lowest reference speed just ahead. Ease off above +'+DDUnits.limit(3)+'. Slow down above +'+DDUnits.limit(12)+'.'));
     }
    }
+   if(page==='map'&&fields.includes('mapEnabled')){
+    box.append(button('Performance · '+values.mapMode+' · '+DDPerformance.mapHz[values.mapMode]+' Hz →',()=>{
+     active='performance';render();$('performance-map').scrollIntoView({block:'nearest'});
+    },'line-performance-link'));
+   }
    if(!wizard&&page==='racingLine'&&fields.includes('lineEnabled')&&values.lineEnabled){
     const link=button('Performance  ·  '+values.lineRate+' Hz  /  '+values.lineResolution+'%  /  '+values.lineAhead+' m  →',()=>{active='performance';render();$('performance-line').scrollIntoView({block:'nearest'})},'line-performance-link');
     box.append(link);
@@ -246,6 +252,7 @@ function renderPerformance(container){
  }
  const all=group('preset','Preset',presets,name=>api.apply(values,name));
  const driving=group('driving','Driving HUD',['Eco','Normal'],name=>values.drivingMode=name);
+ const map=group('map','Minimap · Deadfall Junction only',presets,name=>values.mapMode=name);
  const delta=group('delta','Delta bar',presets,name=>values.deltaMode=name);
  const line=group('line','Racing Line',presets,name=>api.apply(values,name,true));
  const details=el('details','performance-tune');
@@ -261,6 +268,8 @@ function renderPerformance(container){
   const eco=values.drivingMode==='Eco';
   driving.show(values.drivingMode,visible&&onDriving,
     (eco?'15':'30')+' Hz speed & gear  ·  '+(eco?'10':'20')+' Hz revs, nitrous & slip');
+  map.show(values.mapMode,visible&&values.mapEnabled&&values.mapOpacity>0,
+    api.mapHz[values.mapMode]+' Hz · '+({Eco:'Reduced resolution',Medium:'Road depth',High:'Full effects'})[values.mapMode]);
   delta.show(values.deltaMode,visible&&(!values.dHideBar||!values.dHideText)&&values.dopacity>0,
     'Up to '+(1000/api.deltaMs[values.deltaMode])+' updates/s'+(values.dHideBar&&!values.dHideText?' · Time only':''));
   line.show(api.selection(values,true),visible&&values.lineEnabled,
@@ -273,14 +282,14 @@ function renderPerformance(container){
  refresh();
  const note=el('section','performance-note');
  note.append(el('h3',null,'How much work does High add?'),
-  el('p',null,'Compared with Eco, High allows up to 5× as many delta redraws. Normal refreshes the driving HUD twice as often. Racing Line on High draws up to twice as often with about twice as many pixels per frame.'),
+  el('p',null,'Compared with Eco, High allows up to 5× as many delta redraws. Normal refreshes the driving HUD twice as often. Minimap on High allows 4× as many updates and enables glow and blur. Racing Line on High draws up to twice as often with about twice as many pixels per frame.'),
   el('p',null,'In our 1080p Downhill tests, High used 1.3–2× as much script time for Racing Line as Eco. Actual FPS depends on your PC.'),
   el('p',null,'Timing, delta calculations and recording stay at full precision in every mode.'));
  root.append(note);container.append(root);
 }
 function render(){
  renderNav();
- const q=$('quickCenter'),id=({speed:'speed',gear:'gear',rev:'rev',nit:'nit',slip:'slip',delta:'delta',sector:'sector'})[active];
+ const q=$('quickCenter'),id=({speed:'speed',gear:'gear',rev:'rev',nit:'nit',slip:'slip',map:'map',delta:'delta',sector:'sector'})[active];
  q.hidden=!id||(id==='speed'?!values.enabled:id==='delta'?values.dHideBar&&values.dHideText:values[id+'Enabled']===false);
  q.onclick=()=>centerWidget(id);
  const p=pages[active],c=$('content');
@@ -311,12 +320,12 @@ function render(){
 }
 Object.assign(values,{shiftMode:'auto',shiftRpm1:0,shiftRpm2:0,shiftRpm3:0,shiftRpm4:0,shiftRpm5:0});
 const defaultValues={...values};
-const basePositions={speed:[.5,.83],delta:[.5,.14],sector:[.16,.35],rev:[.5,.7],nit:[.5,.92],slip:[.5,.75]};
+const basePositions={map:[.15,.78],speed:[.5,.83],delta:[.5,.14],sector:[.16,.35],rev:[.5,.7],nit:[.5,.92],slip:[.5,.75]};
 let positions=JSON.parse(JSON.stringify(basePositions));
 let offsets={unit:[0,0],gear:[0,0],deltaText:[0,0]};let inlineZoom=100,panelMinimized=false,panelXY=null;
 const linked={unit:'unitLocked',gear:'gearLocked',deltaText:'deltaLinked'};
 function puzzleIcon(joined){return `<svg viewBox="0 0 46 28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2 4H12V7a3 3 0 1 0 6 0V4H23V10a3 3 0 1 1 0 6V24H2Z" fill="currentColor" fill-opacity=".12"/><g class="piece2"><path d="M23 4H43V24H34V21a3 3 0 1 0-6 0V24H23V16a3 3 0 1 0 0-6Z" fill="currentColor" fill-opacity=".14"/></g></svg>`}
-let presetRequested=false;function resetPreset(){DDHudOptions.resetSizes();presetRequested=true;const keep=Object.fromEntries(['units','deltaMode','drivingMode','lineRate','lineResolution','lineAhead','key','ui','descs','profileMode','safeZone','snapToGrid','raceLocked','analysisLocked','raceOpacity','analysisOpacity','hideAnalysis','announcementPos','announcementOpacity','announcementLocked','announcementSeconds','hideAnnouncement','settingsKey','referenceKey','readyPos','analysisPos'].map(k=>[k,values[k]]));Object.assign(values,defaultValues,keep);values.inherit=false;positions=JSON.parse(JSON.stringify(basePositions));offsets={unit:[0,0],gear:[0,0],deltaText:[0,0]};render()}
+let presetRequested=false;function resetPreset(){DDHudOptions.resetSizes();presetRequested=true;const keep=Object.fromEntries(['units','deltaMode','mapMode','drivingMode','lineRate','lineResolution','lineAhead','key','ui','descs','profileMode','safeZone','snapToGrid','raceLocked','analysisLocked','raceOpacity','analysisOpacity','hideAnalysis','announcementPos','announcementOpacity','announcementLocked','announcementSeconds','hideAnnouncement','settingsKey','referenceKey','readyPos','analysisPos'].map(k=>[k,values[k]]));Object.assign(values,defaultValues,keep);values.inherit=false;positions=JSON.parse(JSON.stringify(basePositions));offsets={unit:[0,0],gear:[0,0],deltaText:[0,0]};render()}
 function centerWidget(id){if(id==='nit'||id==='slip'){values[id+'DX']=0;values[id+'DY']=0;}if(positions[id])positions[id]=[.5,.5];else if(linked[id]){const parent=id==='deltaText'?'delta':'speed';values[linked[id]]=false;offsets[id]=[.5-positions[parent][0],.5-positions[parent][1]]}if(id==='speed')values.locked=false;values.layoutLocked=false;refreshOptions();return true}
 function posOf(id){if(positions[id])return positions[id];const parent=id==='deltaText'?'delta':'speed';const b=positions[parent];return [b[0]+offsets[id][0],b[1]+offsets[id][1]]}
 
@@ -330,7 +339,13 @@ function updateSectorPreview(){const count=Math.min(5,Math.floor(((previewClock-
 function visualDelta(){return previewPlaying?previewDeltaValue:values.previewDelta}
 function refreshAnimatedNodes(now){const dt=Math.min(.1,(now-previewLast)/1000);previewLast=now;if(previewPlaying)previewClock+=dt;const loop=previewClock%12;const k=loop/12;previewSpeed=Math.round(280*k);previewGear=previewSpeed<90?1:previewSpeed<159?2:previewSpeed<210?3:previewSpeed<250?4:5;previewIsShift=(previewGear<5&&([90,159,210,250][previewGear-1]-previewSpeed)<13);previewDeltaValue=Math.sin(previewClock*.9)*values.dscale;const testFlash=now<flashPreviewUntil;const show=testFlash||(values.assist&&values.up&&previewIsShift&&previewPlaying);const flashing=show&&(matchMedia('(prefers-reduced-motion: reduce)').matches||Math.floor(now/1000*values.flashHz*2)%2===0);
 for(const n of document.querySelectorAll('[data-hud-digits]')){const role=n.dataset.hudDigits,isGear=role==='gear';let v=isGear?previewGear:Math.round(DDUnits.value(previewSpeed));if(!previewPlaying){v=isGear?3:Math.round(DDUnits.value(164))}digitPaint(n,v,isGear?values.gearFont:values.font);n.style.color=isGear?values.gearColor:flashing?values.flashColor:values.color;DDVisual.effect(n,isGear?'gear':'speed',previewVisual);}
-for(const n of document.querySelectorAll('[data-delta-number]')){n.textContent=textDelta();n.style.color=deltaColor();n.style.visibility='visible';DDVisual.effect(n,'delta',previewVisual)}for(const f of document.querySelectorAll('[data-delta-fill]')){const d=visualDelta(),w=Math.min(50,Math.abs(d)/values.dscale*50),right=(d<0)===(values.orientation==='+ left / − right');f.style.width=w+'%';f.style.left=(right?50:50-w)+'%';f.style.background=deltaColor()}for(const n of document.querySelectorAll('.preview-hint')){n.style.visibility=show?'visible':'hidden';n.style.color=values.flashColor}for(const n of document.querySelectorAll('[data-rev-preview]'))paintRevPreview(n);for(const n of document.querySelectorAll('[data-extra-preview]'))paintExtraPreview(n,n.dataset.extraPreview);if(values.lineEnabled&&values.lineBar&&previewPlaying&&setupStep<0&&now-lastBarPreview>=50){lastBarPreview=now;previewBraking()}updateSectorPreview();requestAnimationFrame(refreshAnimatedNodes)}
+for(const n of document.querySelectorAll('[data-delta-number]')){n.textContent=textDelta();n.style.color=deltaColor();n.style.visibility='visible';DDVisual.effect(n,'delta',previewVisual)}for(const f of document.querySelectorAll('[data-delta-fill]')){const d=visualDelta(),w=Math.min(50,Math.abs(d)/values.dscale*50),right=(d<0)===(values.orientation==='+ left / − right');f.style.width=w+'%';f.style.left=(right?50:50-w)+'%';f.style.background=deltaColor()}for(const n of document.querySelectorAll('.preview-hint')){n.style.visibility=show?'visible':'hidden';n.style.color=values.flashColor}for(const n of document.querySelectorAll('[data-rev-preview]'))paintRevPreview(n);for(const n of document.querySelectorAll('[data-extra-preview]'))paintExtraPreview(n,n.dataset.extraPreview);if(values.lineEnabled&&values.lineBar&&previewPlaying&&setupStep<0&&now-lastBarPreview>=50){lastBarPreview=now;previewBraking()}if(previewPlaying&&(active==='map'||values.mapEnabled)&&now-lastMapPreview>=1000/Math.min(30,DDPerformance.mapHz[values.mapMode])){
+ lastMapPreview=now;
+ for(const c of document.querySelectorAll('[data-map-preview]')){
+  if(c.getClientRects().length)DDMinimap.draw(c,previewVisual,DDMinimap.demo(previewClock),1,true,values.mapMode);
+ }
+}
+updateSectorPreview();requestAnimationFrame(refreshAnimatedNodes)}
 
 function textDelta(){return (visualDelta()>=0?'+':'−')+Math.abs(visualDelta()).toFixed(2)}
 function deltaColor(){return DDVisual.deltaTint(visualDelta()>=0?values.positive:values.negative,.65+.35*Math.min(1,Math.abs(visualDelta())/Math.max(.01,values.dscale)))}
@@ -421,8 +436,15 @@ DDVisual.draw(n,previewVisual,{max,red,rpm:max*ratio,target,now:performance.now(
 function extraNode(p){const n=el('div');n.dataset.extraPreview=p;paintExtraPreview(n,p);return n}
 function paintExtraPreview(n,p){const v=previewVisual,t=previewClock;if(p==='nit'){const amount=2*(.5+.5*Math.sin(t*.7));if(v.nitStyle==='Ring around speed'){v.nitWidth=Math.max(v.nitWidth,values.size*2.5);v.nitHeight=Math.max(v.nitHeight,values.size*1.4)}DDExtra.drawNit(n,v,{primary:Math.min(1,amount),secondary:Math.max(0,amount-1),total:amount/2,active:Math.cos(t*.7)<0,digit:(n,x,f)=>digitPaint(n,x,styles[Number(f)-1])},1)}else{if(v.slipStyle==='Speed Side LEDs'){v.slipWidth=Math.max(v.slipWidth,values.size*2.8);v.slipHeight=Math.max(v.slipHeight,values.size)}const score=Math.max(0,Math.sin(t*1.4)),l={spin:score,lock:0,lateral:0},r={spin:score*.55,lock:0,lateral:0};DDExtra.drawSlip(n,v,{left:l,right:r,wheels:[{scores:r},{scores:l},{scores:l},{scores:r}]},1)}}
 function extraInline(p){const n=extraNode(p);if(p==='nit'&&values.nitStyle==='Ring around speed'||p==='slip'&&values.slipStyle==='Speed Side LEDs'){const wrap=el('div');wrap.style.cssText='position:relative;display:grid;place-items:center';wrap.append(n);const speed=speedNumber();speed.style.cssText+=';position:absolute;inset:auto;';wrap.append(speed);return wrap}return n}
-function renderStage(){DDHudGrid.cancel();placeGridToggle();popupPreview();if(editorRace||setupStep===welcomeStep){$('liveHud').replaceChildren();$('liveHud').hidden=true;stageBar();return;}const root=$('liveHud'),editing=(!$('panel').hidden||panelMinimized||document.body.classList.contains('setup-active'))&&!values.layoutLocked;root.replaceChildren();root.style.opacity=values.master/100;root.hidden=values.hide;if(values.enabled)addWidget('speed',speedNumber(),editing&&!values.locked);if(values.showUnit&&values.enabled)addWidget('unit',unitNode(),editing&&(!values.unitLocked||!values.locked),!values.unitLocked);if(values.gearEnabled)addWidget('gear',gearNode(),editing&&(!values.gearLocked||!values.locked),!values.gearLocked);if(!values.dHideBar||(!values.dHideText&&values.deltaLinked))addWidget('delta',deltaNode(values.deltaLinked),editing);if(!values.deltaLinked&&!values.dHideText)addWidget('deltaText',deltaText(),editing,true);addWidget('sector',sectorNode(),editing);if(values.revEnabled)addWidget('rev',revNode(),editing);if(values.nitEnabled)addWidget('nit',extraNode('nit'),editing&&values.nitStyle!=='Ring around speed');if(values.slipEnabled)addWidget('slip',extraNode('slip'),editing&&values.slipStyle!=='Speed Side LEDs');document.body.classList.toggle('stage-editing',editing);stageBar()}
-function inlinePreview(){const b=$('inlineBody');if(!b)return;b.replaceChildren();let n=['nit','slip'].includes(active)?extraInline(active):active==='rev'?revNode():active==='delta'?deltaNode(true):active==='sector'?sectorNode():speedNode(true,true);b.append(n);if(active==='assist'&&values.assist&&values.up){let k=el('div','preview-hint','▲ UPSHIFT');k.style.color=values.flashColor;n.append(k)}let area=$('inlineArea');b.style.transform='none';let w=b.scrollWidth||n.offsetWidth||200,h=b.scrollHeight||n.offsetHeight||100;let fit=DDVisual.fitScale(w,h,Math.max(1,area.clientWidth-32),Math.max(1,area.clientHeight-68),inlineZoom);b.style.transform='translate(-50%,-50%) scale('+fit+')';}
+function renderStage(){DDHudGrid.cancel();placeGridToggle();popupPreview();if(editorRace||setupStep===welcomeStep){$('liveHud').replaceChildren();$('liveHud').hidden=true;stageBar();return;}const root=$('liveHud'),editing=(!$('panel').hidden||panelMinimized||document.body.classList.contains('setup-active'))&&!values.layoutLocked;root.replaceChildren();root.style.opacity=values.master/100;root.hidden=values.hide;if(values.enabled)addWidget('speed',speedNumber(),editing&&!values.locked);if(values.showUnit&&values.enabled)addWidget('unit',unitNode(),editing&&(!values.unitLocked||!values.locked),!values.unitLocked);if(values.gearEnabled)addWidget('gear',gearNode(),editing&&(!values.gearLocked||!values.locked),!values.gearLocked);if(!values.dHideBar||(!values.dHideText&&values.deltaLinked))addWidget('delta',deltaNode(values.deltaLinked),editing);if(!values.deltaLinked&&!values.dHideText)addWidget('deltaText',deltaText(),editing,true);addWidget('sector',sectorNode(),editing);if(values.mapEnabled)addWidget('map',mapNode(),editing);if(values.revEnabled)addWidget('rev',revNode(),editing);if(values.nitEnabled)addWidget('nit',extraNode('nit'),editing&&values.nitStyle!=='Ring around speed');if(values.slipEnabled)addWidget('slip',extraNode('slip'),editing&&values.slipStyle!=='Speed Side LEDs');document.body.classList.toggle('stage-editing',editing);stageBar()}
+function mapNode(){
+ const n=el('div'),c=el('canvas');
+ c.style.display='block';c.dataset.mapPreview='1';n.append(c);
+ DDMinimap.draw(c,previewVisual,DDMinimap.demo(previewClock),1,true,values.mapMode);
+ return n;
+}
+let lastMapPreview=0;
+function inlinePreview(){const b=$('inlineBody');if(!b)return;b.replaceChildren();let n=active==='map'?mapNode():['nit','slip'].includes(active)?extraInline(active):active==='rev'?revNode():active==='delta'?deltaNode(true):active==='sector'?sectorNode():speedNode(true,true);b.append(n);if(active==='assist'&&values.assist&&values.up){let k=el('div','preview-hint','▲ UPSHIFT');k.style.color=values.flashColor;n.append(k)}let area=$('inlineArea');b.style.transform='none';let w=b.scrollWidth||n.offsetWidth||200,h=b.scrollHeight||n.offsetHeight||100;let fit=DDVisual.fitScale(w,h,Math.max(1,area.clientWidth-32),Math.max(1,area.clientHeight-68),inlineZoom);b.style.transform='translate(-50%,-50%) scale('+fit+')';}
 function syncInheritedGear(){if(values.inherit){values.gearSize=Math.max(12,Math.round(values.size*.6));values.gearColor=values.color;values.gearFont=values.font;values.gearOpacity=values.opacity}}
 
 function popupPreview(){const old=$('popup-settings-preview');if(active!=='popup'||editorRace||(!$('analysis').hidden)||($('panel').hidden&&!panelMinimized&&!document.body.classList.contains('setup-active'))){old?.remove();return;}const kind=values.popupPreviewKind||'race',key=kind==='race'?'readyPos':kind+'Pos';for(const tab of document.querySelectorAll('[data-popup-preview-tab]')){const on=tab.dataset.popupPreviewTab===kind;tab.className=on?'primary':'ghost';tab.setAttribute('aria-pressed',String(on));}let node=old;if(!node||node.dataset.kind!==kind){node?.remove();node=el('section','popup-settings-preview '+kind+'-preview');node.id='popup-settings-preview';node.dataset.kind=kind;const handle=el('div','popup-preview-drag','PREVIEW · DRAG TO MOVE');handle.tabIndex=0;node.append(handle);if(kind==='race'){node.append(el('small','preview-status','RACE STATUS'),el('strong','preview-heading','READY FOR DOWNHILL'),el('span','preview-reference','Reference · Best Lap'),el('b','preview-time','01:59.97'));const refs=el('div','preview-refs');refs.append(el('span','selected','Best'),el('span',null,'Optimal'));node.append(refs,el('div','preview-jump','☑ Include runs with jump'),el('small','preview-key-hint'));
@@ -591,7 +613,7 @@ function previewBraking(){
 function preview(){
  if(active==='racingLine'&&values.lineEnabled)paintRoadPreview();
  syncInheritedGear();previewVisual=DDVisual.config(values);renderStage();inlinePreview();$('popupKey').textContent=values.key;$('pressText').textContent='Press '+values.key+' to open or click here';$('content').classList.toggle('hide-desc',!values.descs)}
-function previewHeader(p){let h=el('div','editor-head');h.append(el('h2',null,p.title),el('p','intro',p.intro));if(['speed','gear','assist','rev','nit','slip','delta','sector'].includes(active)){let a=el('div','preview-area');a.id='inlineArea';a.append(el('div','preview-meta','LIVE DESIGN PREVIEW'));let b=el('div','preview-body');b.id='inlineBody';a.append(b);let z=el('label','preview-scale','Zoom');let i=el('input');i.type='range';i.min=25;i.max=100;i.value=inlineZoom;i.oninput=()=>{inlineZoom=+i.value;inlinePreview()};z.append(i,button('Fit',()=>{inlineZoom=100;i.value=100;inlinePreview()},'fit-btn'));a.append(z);let pb=button(previewPlaying?'Pause':'Play',()=>{previewPlaying=!previewPlaying;pb.textContent=previewPlaying?'Pause':'Play';},'preview-pause');a.append(pb);h.append(a);let l=el('div','preview-instructions');l.append(el('span',null,editorRace?'Live race · actual HUD remains visible':'Live preview · also visible on the game screen'),el('span',null,editorRace?'Changes apply on Done · move HUDs after the race':'Drag outlined HUD to position'));h.append(l)}return h}
+function previewHeader(p){let h=el('div','editor-head');h.append(el('h2',null,p.title),el('p','intro',p.intro));if(['speed','gear','assist','rev','nit','slip','map','delta','sector'].includes(active)){let a=el('div','preview-area');a.id='inlineArea';a.append(el('div','preview-meta','LIVE DESIGN PREVIEW'));let b=el('div','preview-body');b.id='inlineBody';a.append(b);let z=el('label','preview-scale','Zoom');let i=el('input');i.type='range';i.min=25;i.max=100;i.value=inlineZoom;i.oninput=()=>{inlineZoom=+i.value;inlinePreview()};z.append(i,button('Fit',()=>{inlineZoom=100;i.value=100;inlinePreview()},'fit-btn'));a.append(z);let pb=button(previewPlaying?'Pause':'Play',()=>{previewPlaying=!previewPlaying;pb.textContent=previewPlaying?'Pause':'Play';},'preview-pause');a.append(pb);h.append(a);let l=el('div','preview-instructions');l.append(el('span',null,editorRace?'Live race · actual HUD remains visible':'Live preview · also visible on the game screen'),el('span',null,editorRace?'Changes apply on Done · move HUDs after the race':'Drag outlined HUD to position'));h.append(l)}return h}
 function field(f){const row=el('div','field');row.id='field-'+f.id;const left=el('div');const name=el('div','name',f.n);let help=button('?',()=>{help.setAttribute('aria-expanded',help.getAttribute('aria-expanded')!=='true')},'help');help.setAttribute('aria-label','Help: '+f.n);const bubble=el('div','bubble',f.d);name.append(help,bubble);left.append(name,el('div','desc',f.d));let ctl=el('div','control'),i;if(f.t==='link'){i=button('',()=>{values[f.id]=!values[f.id];const k=Object.keys(linked).find(k=>linked[k]===f.id);if(!values[f.id]&&k){if(k==='gear'&&!offsets[k].some(Boolean))offsets[k]=[.065,0];if(k==='unit'&&!offsets[k].some(Boolean))offsets[k]=[0,.045];if(k==='deltaText'&&!offsets[k].some(Boolean))offsets[k]=[0,-.045]}refreshOptions(f.id)},'puzzle'+(values[f.id]?'':' detached'));i.innerHTML=puzzleIcon(values[f.id]);i.title=values[f.id]?'Attached – click to detach':'Detached – click to attach';i.setAttribute('aria-pressed',String(!values[f.id]));ctl.append(el('small',null,values[f.id]?'Attached':'Detached'))}else if(f.t==='bool'){i=el('input','switch');i.type='checkbox';i.checked=values[f.id];i.onchange=()=>{
  if(f.id==='lineEnabled'&&i.checked&&setupStep>0&&!setupLocks?.lineEnabled)values.lineBar=false;
  values[f.id]=i.checked;refreshOptions(f.id)}}else if(f.t==='range'){i=el('input');i.type='range';i.min=f.min;i.max=f.max;i.step=f.step;i.value=f.read?f.read(values[f.id]):values[f.storage||f.id];let out=el('output',null,i.value+(f.unit||''));i.oninput=()=>{if(['size','gearSize','hudScale'].includes(f.id))resizeSpeedOffsets(f.id,Number(i.value));else{values[f.storage||f.id]=f.write?f.write(Number(i.value)):Number(i.value);if(f.storage)DDVisual.fitShape(values,f.id.slice(0,-4));if(f.id==='revArc')DDVisual.fitShape(values,'rev');if(f.id==='gearOpacity')values.inherit=false;}if(f.id==='previewDelta')previewPlaying=false;if(f.id==='flashHz')flashPreviewUntil=performance.now()+2400;out.textContent=i.value+(f.unit||'');preview()};if(f.id==='flashHz'){i.addEventListener('pointerdown',()=>flashPreviewUntil=performance.now()+2400);i.addEventListener('pointermove',e=>{if(e.buttons)flashPreviewUntil=performance.now()+2400});left.append(el('div','flash-test-note','Live flash test · high rates may be uncomfortable.'));}ctl.append(i,out)}else if(f.t==='select'){i=el('select');f.opts.forEach(o=>{let opt=el('option',null,['revFont','nitTextFont'].includes(f.id)?styles[Number(o)-1]:o);opt.value=o;i.append(opt)});i.value=values[f.id];i.onchange=()=>{if(['revStyle','nitStyle','slipStyle'].includes(f.id)){
@@ -734,7 +756,7 @@ function startRaceSetup(){
  setupDraft={values,positions,offsets};
  // Preserve positions, styles, shortcuts and race notifications.
  values={...values,layoutLocked:true,hide:false,enabled:false,gearEnabled:false,assist:false,
-   revEnabled:false,nitEnabled:false,slipEnabled:false,lineEnabled:false,lineBar:false,
+   revEnabled:false,nitEnabled:false,slipEnabled:false,mapEnabled:false,lineEnabled:false,lineBar:false,
    dHideBar:false,dHideText:false,master:values.master||100,dopacity:values.dopacity||100,sopacity:values.sopacity||100};
  showSetup(connectionStep);
 }
@@ -1073,7 +1095,7 @@ function onlineEnabled(s){
 const onlineTerms=[
  'Publicly share future weekly bests for each car and route directly to bvracers.xyz, even when slower than your all-time best. Show leaderboard records before each race.',
  'Anyone visiting the website can see your name, car, route, time, finish date and time, race week, BoP and analysis with sampled positions, speed, pedals and Canyon sector times or Highway nitrous. The service also receives the run ID and extension version.',
- 'Full telemetry is also sent for supported uploads, even without a record. It includes 3D positions, timing, controls, airborne state, resets and impacts. Other paired drivers can use it only while you hold a weekly or all-time record.',
+ 'Full telemetry is also sent for supported uploads, even without a record. It includes 3D positions, timing, controls, airborne state, resets and impacts. All paired drivers can use your shared telemetry, including previously shared laps, for temporary comparisons in Grid and Race Coach at any leaderboard position. Weekly and all-time records are also available at Ready.',
  'Turning this off stops automatic uploads and reference exchange. Existing uploads stay online.'
 ].join('\n\n');
 function renderSharing(container){
@@ -1104,7 +1126,7 @@ function renderSharing(container){
    }
    const pairCode=code.value.trim().toUpperCase();
    if(/^DEV-[A-F0-9]{20}$/.test(pairCode)){
-     ask({pairCode,dev:true,automatic:true,withAnalysis:true,allOnline:true},'Connect to bvracers.xyz?\n\nRuns recorded while unpaired will belong to this profile. Pairing sends no past runs. Database → Share best times sends all eligible unshared bests, including earlier weeks.\n\n'+onlineTerms);
+     ask({pairCode,dev:true,automatic:true,withAnalysis:true,allOnline:true,consentScope:'leaderboard-v1'},'Connect to bvracers.xyz?\n\nRuns recorded while unpaired will belong to this profile. Pairing sends no past runs. Database → Share best times sends all eligible unshared bests, including earlier weeks.\n\n'+onlineTerms);
      return;
    }
    status.textContent='Enter the pairing code from your Bayview Racers profile.';code.focus();
@@ -1125,19 +1147,36 @@ function renderSharing(container){
  check.hidden=true;
  card.append(consent,status,check);container.append(website);
  container.append(card);
+ const grid=el('section','card'),details=el('p',null,
+   'Let all paired drivers temporarily compare their runs with your full telemetry in Grid and Race Coach at any leaderboard position. This includes previously shared runs. No new runs are uploaded.');
+ details.id='gridScopeDetails';
+ const extend=button('Allow all positions',event=>{
+   if(!event.isTrusted||grid.hidden||extend.disabled||!state?.link||!state.connected)return;
+   update({extendReferences:true,link:state.link,confirmed:true,consentScope:'leaderboard-v1'});
+ });
+ extend.id='allowGridReferences';
+ extend.setAttribute('aria-describedby',details.id);
+ grid.hidden=true;
+ grid.append(el('h3',null,'Grid comparisons · Optional'),details,extend);
+ container.append(grid);
  let state,change,revision=0;
  function busy(value){
    code.disabled=pair.disabled=value;
    board.input.disabled=auto.input.disabled=check.disabled=value;
+   extend.disabled=value||!state?.connected;
  }
  function restore(){
    change=null;consent.hidden=true;busy(false);
    board.input.checked=!!state.board;
    auto.input.checked=state.dev?onlineEnabled(state):!!state.automatic;
    auto.input.indeterminate=!!(state.dev&&!auto.input.checked&&(state.automatic||state.readRecords||state.shareRecords));
+   grid.hidden=!(state.link&&state.dev&&auto.input.checked&&state.referenceScope!=='leaderboard-v1');
    off.hidden=true;website.hidden=!!state.link;
    auto.row.querySelector('.desc').textContent=state.dev?
-     (auto.input.indeterminate?'Some features are on from your previous settings. Choose whether to enable or disable all.':
+     (auto.input.indeterminate?'Your existing choices are active.':
+       auto.input.checked&&state.referenceScope!=='leaderboard-v1'?
+       'Auto-sharing is on. Other paired drivers can use your full telemetry only while you hold a current weekly or all-time record.':
+       auto.input.checked?'Auto-sharing is on. All paired drivers can use your shared telemetry at any leaderboard position in Grid and Race Coach.':
        'Auto-share new weekly bests and analysis. Send full telemetry with supported uploads, including manual shares. Show online records at Ready.'):
      'Automatic sharing starts with future records. Share best times includes all eligible earlier weeks.';
    board.row.hidden=true;code.hidden=!!state.link;auto.input.disabled=!state.link;
@@ -1151,7 +1190,7 @@ function renderSharing(container){
  }
  async function update(options){
    const id=++revision;
-   busy(true);consent.hidden=true;status.textContent='Checking settings…';
+   busy(true);consent.hidden=true;status.textContent=options.extendReferences?'Saving Grid permission…':'Checking settings…';
    try{
      const result=await chrome.runtime.sendMessage({type:'dd-share-settings',probe:true,...options});
      if(!card.isConnected||id!==revision)return;
@@ -1160,7 +1199,8 @@ function renderSharing(container){
        BVRBlockNotice(status);
        return;
      }
-     if(typeof result?.automatic!=='boolean')throw Error();
+     if(typeof result?.automatic!=='boolean'||(options.extendReferences&&
+       (result.link!==options.link||result.referenceScope!=='leaderboard-v1')))throw Error();
      state=result;restore();
      status.textContent=state.link?(state.connected?'Connected · Bayview Racers · '+state.nickname:
        'Unavailable · Sign in again on bvracers.xyz and retry. Retry saved times in Database.'):
@@ -1172,6 +1212,10 @@ function renderSharing(container){
      if(id!==revision)return;
      if(state)restore();
      status.textContent=options.pairCode?'Could not connect. Request a fresh code on Bayview Racers.':'Could not verify settings. Try again.';
+     if(options.extendReferences){
+       status.textContent='Could not confirm Grid permission. Check your connection and try again.';
+       status.style.color='#ffd36e';
+     }
      check.hidden=false;check.disabled=false;
    }
  }
@@ -1186,7 +1230,7 @@ function renderSharing(container){
  board.input.onchange=()=>state.board?update({connect:false}):ask({connect:true},
    'Connect as Delta to 127.0.0.1:8765? Sharing sends run ID, course, model, time, measurement and version to this PC. Automatic sharing starts off.');
  function onlineChange(enabled){
-   return {automatic:enabled,allOnline:true,board:true,link:state.link,withAnalysis:true,confirmed:true};
+   return {automatic:enabled,allOnline:true,consentScope:'leaderboard-v1',board:true,link:state.link,withAnalysis:true,confirmed:true};
  }
  auto.input.onchange=()=>{
    if(state.dev){

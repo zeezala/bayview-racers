@@ -18,7 +18,8 @@ const DDDB=(()=>{
     ? boardKey+':driver:'+profile.owner : boardKey+':pair:'+profile.link;
  }
  async function scope({expectedLink}={}){
-  const data=await chrome.storage.local.get([boardKey,bookKey]);
+  const data=await chrome.storage.local.get([boardKey,bookKey,pendingKey]);
+  if(data[pendingKey]){await locked(recoverLocked);return scope({expectedLink})}
   const profile=profileOf(data[boardKey]), link=profile?.link??null;
   if(expectedLink!==undefined && expectedLink!==link)throw Error('Profile changed. Reopen the database.');
   const book=data[bookKey]||{}, guest=book.guest||firstGuest;
@@ -27,9 +28,9 @@ const DDDB=(()=>{
   // Pre-upgrade rows have no verifiable owner. They remain local, never
   // authorise an upload and do not follow a switch to another account.
   const legacy=book.legacy===undefined || book.legacy===(profile?owner:null);
-  const owns=row=>row.localScope
+  const owns=row=>typeof row.id==='string' && (row.localScope
     ? row.localScope===owner || book.claims?.[row.localScope]===owner
-    : legacy;
+    : legacy);
   return {owner,link,owns,book,guest,capture};
  }
  // An older manual pairing has a session link but no confirmed driver number.
@@ -142,6 +143,8 @@ const DDDB=(()=>{
   if(Number.isSafeInteger(week)&&week>=0)out.weekId=week;
   if(r.bop!==undefined){
    out.bop=typeof DDRaceContext!=='undefined'?DDRaceContext.clean(r.bop):null;
+   if(!out.bop && typeof DDRaceContext!=='undefined' && DDRaceContext.missingReason(r.bopReason))
+    out.bopReason=r.bopReason;
    if(out.bop&&r.bopChanges){
     const changes=DDRaceContext.history(out.bop,r.bopChanges);
     if(changes.length)out.bopChanges=changes;
@@ -150,18 +153,173 @@ const DDDB=(()=>{
   return out;
  }
  function clean(r,source){const error=runError(r);if(error)throw Error('Invalid run: '+error+' ('+String(r?.id).slice(0,100)+')');const schema=typeof DDFeed!=='undefined'?DDFeed:null;const hasTelemetry=schema?schema.validate(r.telemetry,r.telemetryColumns):Array.isArray(r.telemetry)&&r.telemetry.length<=60000&&r.telemetry.every(p=>Array.isArray(p)&&p.length===28&&p.every(v=>v===null||Number.isFinite(v)));return {...raceFields(r),...(r.integrity!==undefined?{integrity:r.integrity}:{}),estimated:r.estimated===true,captureVersion:typeof r.captureVersion==='string'?r.captureVersion.slice(0,40):null,powerW:Number.isFinite(r.powerW)&&r.powerW>0?r.powerW:null,carInfo:schema?schema.info(r.carInfo):null,analysisComparison:comparison(r.analysisComparison),id:r.id,carModel:model(r.carModel),carKey:Number.isFinite(r.carKey)?r.carKey:null,direction:r.direction,duration:r.duration,points:r.points,failed:!!r.failed,resetCount:Number.isFinite(r.resetCount)?Math.max(0,r.resetCount):0,source,carName:typeof r.carName==='string'?r.carName.slice(0,80):'',driver:typeof r.driver==='string'?r.driver.slice(0,80):'',date:typeof r.date==='string'?r.date.slice(0,40):null,startMethod:String(r.startMethod||'').slice(0,100),finishMethod:String(r.finishMethod||'').slice(0,100),telemetry:hasTelemetry?r.telemetry:undefined,telemetryColumns:hasTelemetry?r.telemetryColumns:undefined};}
- // One read/write transaction serializes imports and live saves. Old rows were indexed
- // during migration without deleting or changing their IDs. Existing duplicates are not removed.
- async function addMany(rows,{restore=false,replace=false,expectedLink}={}){
+ // DD-257. A run ID must be a string. This private array key cannot collide
+ // with a run, appear in a car index, or enter a portable backup. Keep DB v2.
+ const undoKey=['bvr-backup-undo'], pendingKey='bvrRestorePending';
+ const locked=fn=>navigator.locks.request('bvr-library-restore',fn);
+ async function recoverLocked(){
+  const local=chrome.storage.local;
+  const pending=(await local.get(pendingKey))[pendingKey];
+  if(!pending)return;
+  const undo=await tx('readonly',s=>s.get(undoKey));
+  if(undo){
+   // Rollback is idempotent, including another interruption during recovery.
+   const missing=undo.keys.filter(k=>!Object.hasOwn(undo.before,k));
+   if(missing.length)await local.remove(missing);
+   if(Object.keys(undo.before).length)await local.set(undo.before);
+   await tx('readwrite',s=>s.delete(undoKey));
+  }else if(pending.replace&&chrome.storage.session){
+   // Do not carry a temporary Canyon pick across an exact replacement.
+   const {ddSessionRefs:refs}=await chrome.storage.session.get('ddSessionRefs');
+   if(refs){
+    const keep=Object.entries(refs).filter(([,v])=>v.mode!=='custom'||pending.kept.includes(v.id));
+    if(keep.length!==Object.keys(refs).length)await chrome.storage.session.set({ddSessionRefs:Object.fromEntries(keep)});
+   }
+  }
+  await local.remove(pendingKey);
+ }
+ async function protectedChange(fn){
+  return locked(async()=>{await recoverLocked();return fn()});
+ }
+ async function snapshot(view){
+  const current=new Map(),foreign=new Set();
+  await tx('readonly',s=>{
+   const scan=s.openCursor();
+   scan.onsuccess=()=>{
+    const c=scan.result;if(!c)return;
+    if(view.owns(c.value))current.set(c.key,c.value);
+    else foreign.add(c.key);
+    c.continue();
+   };
+  });
+  return {current,foreign};
+ }
+ function prepareRow(r,view){
+  const row={...portable(r),localScope:view.owner,fingerprint:fingerprint(r)};
+  delete row.dataBytes;
+  row.dataBytes=new TextEncoder().encode(JSON.stringify(row)).byteLength;
+  return row;
+ }
+ const builtIn=r=>/^default-corolla-(uphill|downhill)-v1$/.test(r.id);
+ async function planRestore(rows,view,replace){
+  const {current,foreign}=await snapshot(view);
+  const next=replace?new Map():new Map(current),groups=new Map();
+  const report={added:0,duplicates:0,conflicts:0,promoted:0,kept:0,removed:0,idMap:Object.create(null)};
+  function index(r){
+   const key=r.fingerprint||fingerprint(r);
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(r);
+  }
+  if(!replace)for(const r of current.values())index(r);
+  for(const input of rows){
+   if(builtIn(input))continue;
+   const r=prepareRow(input,view),old=current.get(r.id);
+   const idMatch=next.get(r.id);
+   if(foreign.has(r.id)||idMatch&&identity(idMatch)!==identity(r)){
+    report.conflicts++;
+    continue;
+   }
+   const match=idMatch||groups.get(r.fingerprint)?.find(x=>identity(x)===identity(r));
+   if(match){
+    report.duplicates++;
+    report.idMap[r.id]=match.id;
+    if(r.source==='own'&&match.source==='imported'){
+     report.promoted++;
+     next.set(match.id,{...match,source:'own',driver:r.driver||match.driver,
+       carModel:r.carModel==='UNKNOWN'?match.carModel:r.carModel,carName:r.carName||match.carName});
+    }
+    continue;
+   }
+   // Only the locally stored original may retain its private eligibility.
+   // Matching the file's ID alone (or its unkeyed digest alone) is insufficient.
+   const original=old&&old.localScope&&old.source==='own'&&r.source==='own'&&
+    old.integrity?.digest&&old.integrity.digest===r.integrity?.digest&&
+    old.bopReason===r.bopReason&&await DDIntegrity.verify(old)==='matched';
+   const chosen=original?old:r;
+   next.set(r.id,chosen);index(chosen);
+   report.added++;report.idMap[r.id]=r.id;
+  }
+  const kept=[];
+  for(const [id,r] of current)if(next.get(id)===r)kept.push(id);
+  report.kept=kept.length;
+  report.removed=current.size-kept.length;
+  report.newRuns=next.size-kept.length;
+  if(replace&&current.size&&!next.size&&!report.conflicts)
+   throw Error('Empty backup. Your existing runs cannot be replaced with zero usable runs.');
+  return {current,next,kept,report};
+ }
+ // Check the preview against the actual library inside the final write
+ // transaction. If a race was saved in between, cancel rather than erase it.
+ async function commitRestore(view,{current,next},journal){
+  return tx('readwrite',s=>{
+   let count=0;
+   const scan=s.openCursor();
+   scan.onsuccess=()=>{
+    const c=scan.result;
+    if(c){
+     if(view.owns(c.value)){
+      const old=current.get(c.key);
+      if(!old||JSON.stringify(old)!==JSON.stringify(c.value))return s.transaction.abort();
+      count++;
+      if(!next.has(c.key))c.delete();
+      else if(next.get(c.key)!==old)c.update(next.get(c.key));
+     }
+     c.continue();return;
+    }
+    if(count!==current.size)return s.transaction.abort();
+    for(const [id,r] of next)if(!current.has(id))s.add(r);
+    // Atomic commit point. If aborted or interrupted the undo entry survives.
+    if(journal)s.delete(undoKey);
+   };
+  });
+ }
+ async function restoreLibrary(rows,{replace=false,expectedLink,approve,preferences}={}){
+  for(const r of rows)if(await DDIntegrity.verify(r)==='mismatch')
+   throw Error('Integrity mismatch: '+r.id+' — import cancelled; existing runs unchanged.');
+  return protectedChange(async()=>{
+   const view=await scope({expectedLink});
+   const plan=await planRestore(rows,view,replace),{report,next,kept}=plan;
+   if(replace&&report.conflicts)throw Error('Database transaction failed. Conflicting IDs: '+report.conflicts+'. No changes made.');
+   if(approve&&!approve(report))return null;
+   const change=preferences?await preferences(report,next):null;
+   const check=await scope({expectedLink:view.link});
+   if(view.owner!==check.owner)throw Error('Profile changed. Start again from Backup.');
+   if(!change&&!replace){await commitRestore(view,plan,false);return report}
+   report.missing=await journal(change,()=>commitRestore(view,plan,true),replace,kept);
+   return report;
+  });
+ }
+ async function restoreAppearance(expectedLink,prepare){
+  return protectedChange(async()=>{
+   await scope({expectedLink});
+   const change=await prepare();
+   return journal(change,()=>tx('readwrite',s=>s.delete(undoKey)));
+  });
+ }
+ async function journal(change,commit,replace=false,kept=[]){
+   const local=chrome.storage.local;
+   const keys=change?.keys||[],before=keys.length?await local.get(keys):{};
+   await local.set({[pendingKey]:{replace:false}});
+   let missing=0;
+   try{
+    await tx('readwrite',s=>s.put({id:undoKey,localScope:'internal',keys,before}));
+    if(replace)await local.set({[pendingKey]:{replace,kept}});
+    if(change)missing=await change.apply();
+    await commit();
+   }catch(e){
+    await recoverLocked();
+    throw e;
+   }
+   await recoverLocked();
+   return missing;
+ }
+ // Ordinary file imports never change settings or promote ownership.
+ async function addMany(rows,options={}){
+  if(options.restore||options.replace)return restoreLibrary(rows,options);
   if(typeof DDIntegrity!=='undefined')for(const r of rows)if(await DDIntegrity.verify(r)==='mismatch')
     throw Error('Integrity mismatch: '+r.id+' — import cancelled; existing runs unchanged.');
-  const view=await scope({expectedLink});
-  const prepared=rows.filter(r=>!/^default-corolla-(uphill|downhill)-v1$/.test(r.id)).map(r=>{
-   const row={...portable(r),localScope:view.owner,fingerprint:fingerprint(r)};
-   delete row.dataBytes;
-   row.dataBytes=new TextEncoder().encode(JSON.stringify(row)).byteLength;
-   return row;
-  });
+  const view=await scope({expectedLink:options.expectedLink});
+  const prepared=rows.filter(r=>!builtIn(r)).map(r=>prepareRow(r,view));
   return tx('readwrite',s=>{
    const report={added:0,duplicates:0,conflicts:0,promoted:0,idMap:Object.create(null)};
    const idx=s.index('fingerprint');
@@ -170,11 +328,7 @@ const DDDB=(()=>{
    function duplicate(r,old){
     report.duplicates++;
     report.idMap[r.id]=old.id;
-    if(restore&&r.source==='own'&&old.source==='imported'){
-     report.promoted++;
-     const promoted={...old,source:'own',driver:r.driver||old.driver,carModel:r.carModel==='UNKNOWN'?old.carModel:r.carModel,carName:r.carName||old.carName};
-     s.put(promoted).onsuccess=next;
-    }else next();
+    next();
    }
    function next(){
     if(i>=prepared.length)return;
@@ -184,7 +338,6 @@ const DDDB=(()=>{
      const old=q.result;
      if(old){
       if(view.owns(old)&&same(r,old))duplicate(r,old);
-      else if(replace)s.transaction.abort();
       else{report.conflicts++;next();}
       return;
      }
@@ -196,15 +349,7 @@ const DDDB=(()=>{
      };
     };
    }
-   if(replace){
-    const scan=s.openCursor();
-    scan.onsuccess=()=>{
-     const c=scan.result;
-     if(!c){next();return;}
-     if(view.owns(c.value))c.delete();
-     c.continue();
-    };
-   }else next();
+   next();
    return {get result(){return report;}};
   });
  }
@@ -324,5 +469,6 @@ const DDDB=(()=>{
      return {get result(){return entries;}};
    });
  }
- return {scope,changePairing,confirmOwner,pickerEntries,list,portable,demoCandidates,get,forCar,clean,addMany,assign,model,metadata,nameOwn,remove,retention,saveLive};
+ return {scope,restoreAppearance,changePairing:(...args)=>protectedChange(()=>changePairing(...args)),
+  confirmOwner:(...args)=>protectedChange(()=>confirmOwner(...args)),pickerEntries,list,portable,demoCandidates,get,forCar,clean,addMany,assign,model,metadata,nameOwn,remove,retention,saveLive};
 })();

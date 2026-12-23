@@ -171,7 +171,8 @@ function receiveRival(row){
   });
  });
 }
-window.addEventListener('pagehide',()=>{if(rivalPort){disconnect();home()}});
+window.addEventListener('pagehide',()=>{if(view.filter==='board'){view.filter='mine';clearBoard();selection++;closeDialog()}
+ if(rivalPort||guest){disconnect();home()}});
 function refs(r){
  const choices=group().filter(x=>x.id!==r.id&&x.valid);
  return guest?.target===r.id?[guest,...choices]:choices;
@@ -214,7 +215,7 @@ function release(){
  loaded.clear();traceOverride=null;cache=null;
 }
 function save(){
- return chrome.storage.local.set({[stateKey]:{car:view.car,course:view.course,power:prefs.power}}).catch(problem);
+ return chrome.storage.local.set({[stateKey]:{car:view.car,course:view.course}}).catch(problem);
 }
 async function selectHUD(v){
  const r=byId(v),mode=r?'custom':v;
@@ -241,7 +242,7 @@ async function bootGuide(){
 }
 async function boot(first=true){
  const token=++loadId;
- const [list,s]=await Promise.all([call('dd-list'),chrome.storage.local.get([stateKey,'bvrSeason1Board','ddSpeedHudV2','ddSpeedHudV1','ddHighwayRefs','ddIncludeJump'])]);
+ const [list,s]=await Promise.all([call('dd-list'),chrome.storage.local.get([stateKey,'ddPowerUnit','bvrSeason1Board','ddSpeedHudV2','ddSpeedHudV1','ddHighwayRefs','ddIncludeJump'])]);
  if(token!==loadId)return;
  showShareScope(s.bvrSeason1Board);
  refreshPending=false;release();TRACKS=list.config?.tracks||{};
@@ -258,7 +259,8 @@ async function boot(first=true){
  DDUnits.select(prefs.unit);
  if(first){
   const last=s[stateKey];
-  prefs.power=last?.power==='bhp'?'bhp':'kw';
+  prefs.power=(s.ddPowerUnit??last?.power)==='bhp'?'bhp':'kw';
+  if(!s.ddPowerUnit&&last?.power==='bhp')await chrome.storage.local.set({ddPowerUnit:prefs.power});
   const recent=runs.filter(r=>r.kind==='mine').sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))[0];
   const initial=runs.find(r=>r.carModel===last?.car&&r.course===last?.course)||recent||runs.find(r=>r.kind==='import');
   if(initial){view.course=initial.course;view.car=initial.carModel;if(initial.kind==='mine'&&weekOf(initial)===0&&!absolute())view.period='0'}
@@ -275,11 +277,11 @@ async function boot(first=true){
 let uploadTicket=0;
 async function refreshUploads(){
  const token=++uploadTicket;
- const connection=document.querySelector('header .preview');
+ 
  try{
   const history=await DBLive.uploads();
   if(token!==uploadTicket)return;
-  connection.textContent=history?.nickname||(history?'Connected':'Local');
+  setAccount(history?'paired':'unpaired',history?.nickname);
   prefs.web=Object.create(null);
   $('notice').textContent='Local run history';
   if(history)for(const r of runs){
@@ -288,7 +290,7 @@ async function refreshUploads(){
   }
  }catch{
   if(token!==uploadTicket)return;
-  connection.textContent='Offline';
+  setAccount('offline');
   prefs.web=Object.create(null);
   $('notice').innerHTML='Upload status unconfirmed · '+button('retryUploads','Retry');
  }
@@ -324,6 +326,12 @@ if(!example){
 document.addEventListener('grid-uploads',refreshUploads);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshUploads()});
 chrome.storage.onChanged.addListener((c,area)=>{
+ if(area==='local'&&c.ddPowerUnit){
+  prefs.power=c.ddPowerUnit.newValue==='bhp'?'bhp':'kw';
+ }
+ if(area==='local'&&c.ddRunRevision&&view.filter==='board'){
+   clearBoard();selection++;if(guest)home();else closeDialog();
+ }
  if(!leavingProfile&&area==='local'&&c.bvrSeason1Board)showShareScope(c.bvrSeason1Board.newValue);
  if(!leavingProfile&&area==='local'&&(c.ddRunRevision||c.bvrSeason1Board||c.bvrSeason1Offline||c.ddSpeedHudV2||c.ddSpeedHudV1))refresh();
 });
@@ -334,8 +342,9 @@ document.addEventListener('close',()=>{if(refreshPending)refresh()},true);
 const setupFor=r=>DDRaceContext.clean(r?.bop);
 const weekOf=r=>DDWeek.of(r);
 const weekName=n=>n===0?'Week 0 (Beta)':'Week '+n;
-const weekLabel=r=>r.kind==='online'?'This race only':weekName(weekOf(r));
-const period=()=>view.period==='all'?null:view.period==='current'?DDWeek.now():Number(view.period);
+const weekLabel=r=>r.kind==='online'?(r.bopStable!==undefined?'Leaderboard · '+weekName(r.weekId):'This race only'):weekName(weekOf(r));
+const currentWeek=()=>view.filter==='board'?(serverWeek??DDWeek.now()):DDWeek.now();
+const period=()=>view.period==='all'?null:view.period==='current'?currentWeek():Number(view.period);
 const inPeriod=r=>(period()===null?(r.kind!=='mine'||DDWeek.competitive(r)):weekOf(r)===period());
 const personal=()=>group().filter(r=>r.kind==='mine'&&r.valid);
 const absolute=()=>personal().find(DDWeek.competitive);
@@ -359,7 +368,7 @@ function periodText(w){
  return w===0?'Up to '+end:ladderClock.format(DDWeek.start(w))+' – '+end;
 }
 function periodBar(){
- const n=DDWeek.now(),w=period(),weeks=unique([n,0,...runs.filter(r=>r.kind!=='benchmark').map(weekOf)]).sort((a,b)=>b-a);
+ const n=currentWeek(),w=period(),weeks=unique([n,0,...archiveWeeks(),...runs.filter(r=>r.kind!=='benchmark').map(weekOf)]).sort((a,b)=>b-a);
  const choices=weeks.map(k=>option(String(k),weekName(k)+(k===n?' · Current':''),String(w??n))).join('');
  return `<div class="periodBar">${seg('period',[['all','All time'],['current','Weekly']],w===null?'all':'current','periods')}
  ${w===null?'':pick('weeks','Week archive',choices)+`<small>${periodText(w)}</small>`}
@@ -438,6 +447,7 @@ document.addEventListener('visibilitychange',weekChanged);
 const bopFields=['active','engine','mass','yaw','nos','governorOff'];
 const equalSetup=(a,b)=>!!a&&!!b&&bopFields.every(k=>a[k]===b[k]);
 function fixedSetup(r){
+ if(r.kind==='online'&&r.bopStable!==undefined&&r.bopStable!==true)return {state:r.bopStable===false?'changed':'unknown'};
  const value=setupFor(r);
  if(!value)return {state:'unknown'};
  const changes=r.original?.bopChanges??r.bopChanges??[];
@@ -769,6 +779,9 @@ function breadcrumb(){
 }
 function carPicker(){
  const cars=unique([view.car,...runs.filter(r=>r.course===view.course).map(r=>r.carModel)]);
+ if(view.filter==='board')for(const key of Object.keys(DD1250Core.models)){
+  if(!cars.some(c=>DD1250Core.modelKey(c)===key))cars.push(key.toUpperCase());
+ }
  return pick('cars','Car',cars.map(c=>option(c,carName(c),view.car)).join(''),icon('car'));
 }
 function hero(pb,opt){
@@ -794,14 +807,164 @@ function dots(r,pb,opt){
  return `<i title="${label}" aria-label="${label}" class="${record?'record':tone(d)}"></i>`;
  }).join('')}</span>`;
 }
+// DD-279. Remote rankings never become local runs or HUD selections.
+let account='unpaired',boardKey='',boardList=[],boardStatus='',boardEpoch=0,selectedResult=null,serverWeek;
+const paired=()=>account==='paired';
+const archiveWeeks=()=>view.filter==='board'?Array.from({length:(serverWeek??DDWeek.now())+1},(_,i)=>i):[];
+const lockedText='Connect your BVR account to unlock online leaderboards.';
+function setAccount(next,nickname){
+ const keep=next===account&&paired()&&($('dialog').open||guest);
+ account=next;
+ const status=document.querySelector('header .preview');
+ status.textContent=paired()?'Online':'Offline';
+ status.dataset.tip=paired()?(nickname||'Connected to Bayview Racers'):account==='offline'?'Connection unavailable':'Account not connected';
+ status.tabIndex=0;
+ document.body.dataset.account=account;
+ if(keep)return;
+ if(!paired())serverWeek=undefined;
+ clearBoard();
+ if(!paired()&&view.filter==='board'){
+  view.filter='mine';selection++;disconnect();release();paint=null;view.id=null;view.playing=false;closeDialog();
+ }
+}
+function clearBoard(){
+ boardKey='';boardList=[];boardEpoch++;selectedResult=null;
+}
+function boardFilter(){
+ const course={road:'downhill-no-jump',jump:'downhill-with-jump',uphill:'uphill',highway:'highway'}[view.course];
+ return {course,carKey:DD1250Core.modelKey(view.car),weekId:period()};
+}
+function refreshBoard(){
+ const filter=boardFilter(),key=JSON.stringify(filter);
+ if(boardKey===key)return;
+ clearBoard();boardKey=key;
+ if(!filter.course||!filter.carKey){boardStatus='Choose a supported car and route.';return}
+ boardStatus='Loading leaderboard…';
+ const token=boardEpoch;
+ call('dd-leaderboard',filter).then(data=>{
+  if(token!==boardEpoch||leavingProfile||!paired())return;
+  serverWeek=data.currentWeek;
+  boardList=data.rows.map(r=>({...r,id:String(r.id),duration:r.timeMs/1000,name:r.driver,
+   week:r.weekId,direction:view.course==='highway'?'highway':view.course==='uphill'?'uphill':'downhill',
+   shared:r.hasReference,gap:(r.timeMs-data.rows[0].timeMs)/1000}));
+  boardStatus='No results for this combination.';
+  if(!view.id&&view.filter==='board')render();
+ }).catch(()=>{
+  if(token!==boardEpoch||leavingProfile)return;
+  setAccount('offline');render();toast('Leaderboard unavailable. Local runs are still available.');
+ });
+}
+function boardRows(){return boardList}
+const webLink='<a class="connectLink" href="https://bvracers.xyz/" target="_blank" rel="noopener noreferrer" aria-label="Connect account on bvracers.xyz in a new tab">Connect account ↗</a>';
+function libraryTabs(mine,shared,others){
+ const tab=(v,title,n)=>button('filter',title+(n==null?'':' <em>'+n+'</em>'),v,view.filter===v?'selected':'');
+ if(example)return seg('filter',[['mine','My runs <em>'+mine.length+'</em>'],['web','On web <em>'+shared.length+'</em>'],['import','Imported <em>'+others.length+'</em>']],view.filter,'tabs');
+ const state=account==='offline'?'Offline · Reconnect to load leaderboards.':lockedText;
+ const online=paired()?tab('board',icon('cup',16)+'Leaderboards'):
+  `<button type="button" class="lockedBoard" aria-disabled="true" data-act="locked" data-tip="${state}" aria-label="Leaderboards. ${state}">${icon('lock',15)}Leaderboards</button>`;
+ return `<div class="seg tabs dbTabs">${tab('mine','My runs',mine.length)}${tab('web','On web',shared.length)}${tab('import','Imported',others.length)}${online}</div>
+ ${paired()?'':account==='offline'?button('linkAccount','Retry connection','','connectLink'):webLink}`;
+}
+function boardBanner(){
+ const list=boardRows(),top=list[0],me=list.find(x=>x.mine);
+ const title=period()===null?'World record':'Weekly best · '+weekName(period());
+ return `<section class="banner boardHero">${scene()}<div class="heroCopy">
+ <div class="over amber">${icon('cup',18)} ${title}</div>
+ <div class="records"><div>${top?button('driver',time(top.duration),top.id,'heroTime'):'—'}</div>
+ ${me?`<div><div class="over cyan">Your rank</div>${button('findMe','#'+me.rank+' / '+list.length+icon('target',16),'','optTime')}</div>`:''}</div>
+ <div class="heroFoot">${top?button('driver',esc(top.name)+icon('right',16),top.id,'ghost'):''}
+ ${me?button('findMe','You · '+time(me.duration),'','primary'):'<small>No ranked time for you</small>'}</div></div></section>`;
+}
+function standings(tabs){
+ const list=boardRows();
+ return `<section class="card library boardList">
+ <div class="tools">${tabs}</div>
+ <div class="boardGrid boardHead"><span>#</span><span>Driver</span><span>Time</span><span>To first</span><span class="lbWeek">Week</span><span></span></div>
+ ${list.map(r=>`<div class="boardGrid resultLine ${r.mine?'myRank':''}" data-act="driver" data-v="${r.id}">
+ <span class="place p${r.rank}">${r.rank===1?icon('cup',18):r.rank}</span>
+ <div class="driver">${button('driver',esc(r.name),r.id,'flat')}${r.mine?'<b>YOU</b>':r.shared?'<span class="traceMark" data-tip="Shared telemetry">'+icon('pulse',15)+'<span>Telemetry</span></span>':''}</div>
+ <div class="timeCell">${button('driver',time(r.duration),r.id,'flat lbTime')}${bopBadge(r)}</div>
+ <span class="gap">${r.gap?'+'+r.gap.toFixed(2):'—'}</span><span class="lbWeek">W${r.week}</span>${icon('right',15)}
+ </div>`).join('')||'<div class="empty">'+boardStatus+'</div>'}
+ <div class="key"><small>${list.length} drivers</small></div></section>`;
+}
+function driverCard(id){
+ if(!paired())return;
+ const rows=boardRows(),r=rows.find(x=>x.id===id);
+ if(!r)return;
+ selectedResult=r;
+ const local=r.mine&&eligibleRuns().find(x=>weekOf(x)===r.week&&Math.round(x.duration*1000)===r.timeMs&&['best','uploaded'].includes(web(x)));
+ const me=rows.find(x=>x.mine);
+ dialog(esc(r.name)+(r.mine?' · You':''),`<p>${courses[view.course]} · ${esc(carName(view.car))}</p>
+ <div class="lbSummary"><span class="cyan">#${r.rank}</span><strong>${time(r.duration)}</strong><small>${weekName(r.week)}</small></div>
+ <p>BoP · ${esc(bopText(r,true))}</p>
+ ${r.gap?'<p>Gap to first <b>+'+r.gap.toFixed(2)+' s</b></p>':'<p class="amber">Fastest in this leaderboard</p>'}
+ ${me&&!r.mine?'<p>Your time <b>'+time(me.duration)+'</b> · <span class="'+tone(me.duration-r.duration)+'">'+signed(me.duration-r.duration,' s')+'</span></p>':''}
+ ${r.mine?(local?nav('run','pulse','Open your run',local.id):'<p>Not in this local library.</p>'):r.shared?runPicker(r):'<p class="privateLap">'+icon('lock',15)+' Telemetry not shared</p>'}
+ <p class="hint">Temporary comparison · Nothing is imported.</p>`);
+}
+function eligibleRuns(){
+ return runs.filter(r=>r.course===view.course&&DD1250Core.modelKey(r.carModel)===boardFilter().carKey&&r.kind==='mine'&&r.valid&&!r.failed&&!r.estimated&&!r.resetCount);
+}
+function runPicker(row){
+ const choices=eligibleRuns(),high=view.course==='highway';
+ return `<div class="over">${icon('pulse',17)} Shared telemetry</div>
+ <h3>${high?'Compare speed traces':'Compare in Race Coach'}</h3>
+ <p>Choose your run · All weeks</p>
+ <div class="compareChoices">${choices.map(r=>{
+  const same=row.bopStable===true&&equalSetup(fixedSetup(r).value,row.bop);
+  const label=row.bopStable===false?'BoP changed':!row.bopStable||!fixedSetup(r).value?'BoP unknown':same?'Same BoP':'Different BoP';
+  return button('compareShared',`<span><b>${time(r.duration)}</b><small>${weekLabel(r)} · ${stamp(r)}</small></span><span class="${same?'gain':'amber'}">${label}</span>${icon('right',16)}`,r.id,'compareChoice');
+ }).join('')||'<p>No matching runs for this car and route.</p>'}</div>
+ <small>${high?'Map and speed trace only.':'Braking and exit advice requires matching BoP.'}</small>`;
+}
+async function compareShared(id){
+ const rival=selectedResult,current=eligibleRuns().find(x=>x.id===id);
+ if(!paired()||view.filter!=='board'||!$('dialog').open||!current||!rival?.shared||rival.mine)return;
+ const token=++selection,epoch=boardEpoch,filter=boardFilter();
+ const active=()=>!leavingProfile&&token===selection&&epoch===boardEpoch&&paired()&&$('dialog').open&&selectedResult===rival;
+ try{
+  const data=await call('dd-leaderboard-reference',{...filter,id:Number(rival.id)});
+  if(!active())return;
+  const r=data.row;
+  if(r.timeMs!==rival.timeMs||r.weekId!==rival.week||r.driver!==rival.name||r.mine||String(r.id)!==rival.id)
+   throw Error('Result changed. Select the driver again.');
+  const packet=DDRival.decode({...data,...r,scope:'leaderboard'},
+    {...filter,car:current.carModel,direction:current.direction,gates:TRACKS[current.direction]?.gates,board:{weekId:r.weekId}},r,'leaderboard');
+  const order=DDFeed.columns.map(k=>packet.telemetryColumns.indexOf(k));
+  disconnect();
+  guest={...prepare({...packet,bop:r.bop,weekId:r.weekId}),kind:'online',target:id,
+    title:r.driver+' · '+weekName(r.weekId),bopStable:r.bopStable,
+    telemetryColumns:DDFeed.columns,telemetry:packet.telemetry.map(p=>order.map(i=>p[i]??null))};
+  await openRun(current,guest.id);
+  if(view.id!==id&&guest?.target===id)disconnect();
+ }catch(e){
+  if(!active())return;
+  closeDialog();clearBoard();render();problem(e);
+ }
+}
+function boardAction(k,v){
+ switch(k){
+ case 'locked':return true;
+ case 'linkAccount':refreshUploads();return true;
+ case 'compareShared':compareShared(v).catch(problem);return true;
+ case 'driver':driverCard(v);return true;
+ case 'findMe':document.querySelector('.myRank button')?.focus();document.querySelector('.myRank')?.scrollIntoView({block:'center'});return true;
+ case 'filter':if(v==='board'&&!paired())return true;clearBoard();break;
+ }
+ return false;
+}
+
 function results(pb,opt){
  const list=group().filter(inPeriod),mine=own(),others=list.filter(r=>r.kind!=='mine');
  const shared=mine.filter(r=>web(r)!=='local');
+ const tabs=libraryTabs(mine,shared,others);
+ if(view.filter==='board'&&paired())return standings(tabs);
  const set={mine,import:others,web:shared}[view.filter];
  const sorted=[...set].sort((a,b)=>view.sort==='recent'?Date.parse(b.date)-Date.parse(a.date):a.duration-b.duration);
  const ids=ranked().map(r=>r.id);
  return `<section class="card library">
- <div class="tools">${seg('filter',[['mine','My runs <em>'+mine.length+'</em>'],['web','On web <em>'+shared.length+'</em>'],['import','Imported <em>'+others.length+'</em>']],view.filter,'tabs')}
+ <div class="tools">${tabs}
  <div class="flex">${pick('sort','Sort',option('fastest','Fastest',view.sort)+option('recent','Most recent',view.sort),icon('sort',16))}
  ${ib('import','folder','Import a run or backup')}</div></div>
  <div class="table" role="table" aria-label="Run times"><div class="row heading" role="row"><span>#</span><span>Time</span><span>To best</span><span>Sectors</span><span>Date</span><span>Web</span><span></span></div>
@@ -819,10 +982,11 @@ function results(pb,opt){
  <div class="key"><span class="record">Sector best</span><span class="gain">Faster</span><span class="loss">Slower</span><span class="muted">Equal / N/A</span><small>${view.filter==='import'?'Benchmarks & imports are excluded from records.':'Select a time to review the run.'}</small></div></section>`;
 }
 function homeScreen(){
+ if(view.filter==='board'&&paired())refreshBoard();
  const pb=ranked()[0],opt=optimal();
  return `<div class="home"><div class="maincol">
  <div class="lineup">${breadcrumb()}${carPicker()}</div>
- ${hero(pb,opt)}
+ ${view.filter==='board'&&paired()?boardBanner():hero(pb,opt)}
  ${results(pb,opt)}</div></div>`;
 }
 function render(){
@@ -846,7 +1010,7 @@ function runTitle(a){
  const {r,b}=a;
  const auto=a.autoRef;
  const autoOption=a.highway?'':option('',auto?'Auto · '+time(auto.duration)+' · '+weekLabel(auto):'Auto · No reference',view.ref);
- const opts=autoOption+refs(r).map(x=>option(x.id,time(x.duration)+' · '+weekLabel(x)+' · '+(x.kind==='online'?x.title:x.kind==='benchmark'?'Benchmark':x.kind==='import'?'Import':x===absolute()?'PB':weekBest(x)?'WB':stamp(x,true)),view.ref)).join('');
+ const opts=autoOption+refs(r).map(x=>option(x.id,time(x.duration)+' · '+(x.kind==='online'?x.title:weekLabel(x)+' · '+(x.kind==='benchmark'?'Benchmark':x.kind==='import'?'Import':x===absolute()?'PB':weekBest(x)?'WB':stamp(x,true))),view.ref)).join('');
  return `<div class="detailTitle"><div class="flex">
  ${ib('home','back','All runs')}<div><small>${courses[view.course]} &nbsp; / &nbsp; ${esc(carName(view.car))} &nbsp; / &nbsp; ${weekLabel(r)}</small>
  <div class="flex"><h1 class="${absolute()===r?'record':''}">${time(r.duration)}</h1>${runMark(r)}${bopBadge(r)}${b?`<strong class="${tone(r.duration-b.duration)}">${signed(r.duration-b.duration,' s')}</strong>`:''}${badge(r)}</div></div></div>
@@ -1143,7 +1307,7 @@ function toast(s){
  $('toast').hidden=false;$('toast').textContent=s;
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4200);
 }
-function closeDialog(){if($('dialog').open)$('dialog').close()}
+function closeDialog(){selectedResult=null;if($('dialog').open)$('dialog').close()}
 function dialog(title,html,style=''){
  const el=$('dialog');el.className=style;
  el.innerHTML=`<div class="modalTitle"><h2>${title}</h2>${ib('close','close','Close')}</div>${html}`;
@@ -1226,8 +1390,8 @@ async function openRun(r,ref){
  const token=++selection;
  const chosen=ref??(r.course==='highway'?defaultRef(r):'');
  try{await loadPair(r,chosen)}catch(e){problem(e);return}
- if(token!==selection)return;
- 
+ if(token!==selection||leavingProfile)return;
+ if(guest?.bopStable!==undefined&&(!$('dialog').open||!selectedResult)){disconnect();return}
  traceOverride=null;view.traceRef='sync';
  view.course=r.course;view.car=r.carModel;
  view.id=r.id;
@@ -1247,10 +1411,10 @@ function chooseEvent(i){
  view.zoom=1;view.pan=[0,0];closeDialog();render();
 }
 function inspect(t){if(view.sector&&!(offsets(cache.r)[view.sector-1]<=t&&t<=offsets(cache.r)[view.sector])){view.sector=0;zoom(0)}view.inspect=t;view.progress=0;view.playing=!cache.highway;closeDialog();render()}
-function home(){disconnect();selection++;release();paint=null;if(refreshPending)refresh();view.id=null;view.playing=false;closeDialog();render();window.scrollTo(0,0)}
+function home(){if(view.filter==='board')clearBoard();disconnect();selection++;release();paint=null;if(refreshPending)refresh();view.id=null;view.playing=false;closeDialog();render();window.scrollTo(0,0)}
 function changeCourse(c){
- view.course=c;view.filter='mine';
- if(!runs.some(r=>same(r)))view.car=runs.find(r=>r.course===c)?.carModel||'COROLLA';
+ view.course=c;if(view.filter!=='board')view.filter='mine';
+ if(view.filter!=='board'&&!runs.some(r=>same(r)))view.car=runs.find(r=>r.course===c)?.carModel||'COROLLA';
  save();home();
 }
 function confirmBox(title,body,act,v,action,red=false){
@@ -1260,10 +1424,11 @@ let importing=false;
 async function act(k,v){
  if(importing)return;
  if(example&&!['run','period','bop','rankTip','sector','chart','zoom','event','inspect','prev','next','play','rate','loop','contact','close','mini','stats','events','coachInfo','coachAuto','why'].includes(k))return;
+ if(boardAction(k,v))return;
  const r=byId(v);
  switch(k){
  case 'close':return closeDialog();
- case 'home':return home();
+ case 'home':if(!view.id&&view.filter==='board')view.filter='mine';return home();
  case 'menu':return menu();
  case 'period':view.period=v;break;
  case 'coachInfo':return coachInfo();
@@ -1302,7 +1467,7 @@ async function act(k,v){
   await chrome.storage.local.set({ddSpeedHudV2:{...(s.ddSpeedHudV2||s.ddSpeedHudV1||{}),units:prefs.unit}});
   DDUnits.select(prefs.unit);if($('dialog').open)menu();break;
  }
-  case 'power':prefs.power=prefs.power==='kw'?'bhp':'kw';save();return menu();
+  case 'power':prefs.power=prefs.power==='kw'?'bhp':'kw';await chrome.storage.local.set({ddPowerUnit:prefs.power});return menu();
  case 'sector':view.sector=view.sector===+v?0:+v;view.zoom=1;view.pan=[0,0];
   if(view.sector){let first=cache.events.filter(e=>e.sector===view.sector&&!e.skip).sort(reviewOrder)[0]||cache.events.find(e=>e.sector===view.sector);if(first)return chooseEvent(first.i);return inspect(offsets(cache.r)[view.sector-1]+.1)}
   break;
@@ -1335,7 +1500,7 @@ document.addEventListener('click',ev=>{
 document.addEventListener('change',async ev=>{
  const {id,value}=ev.target;
  if(example&&!['refs','layer','scope','traceRef'].includes(id))return;
- if(id==='weeks'){view.period=+value===DDWeek.now()?'current':value;return render()}
+ if(id==='weeks'){view.period= +value===currentWeek()?'current':value;return render()}
  if(id==='refs'){if(guest&&guest.id!==value)disconnect();return openRun(byId(view.id),value)}
  if(id==='traceRef'){
   const token=++selection;try{if(value!=='sync')await loadPair(cache.r,value)}catch(e){return problem(e)}if(token!==selection)return;

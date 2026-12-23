@@ -1,6 +1,9 @@
 importScripts('week.js','race-context.js','integrity.js','feed-schema.js','timing-engine.js','retention.js','route-classify.js','highway-core.js','racing-line.js','run-db.js','launch-analysis.js','car-telemetry.js','release-policy.js','pairing.js','result-sharing.js');
 chrome.runtime.onInstalled?.addListener(DDShareDemo.preparePairing);
 chrome.runtime.onStartup?.addListener(DDShareDemo.preparePairing);
+// A previous Backup tab may have closed mid-restore. The library also
+// checks before every access in case this worker was already running.
+chrome.runtime.onStartup?.addListener(()=>DDDB.scope().catch(e=>console.error('Backup recovery failed',e)));
 DDShareDemo.resumeRetries();
 let openQueue=Promise.resolve();function openPage(p){const task=openQueue.catch(()=>{}).then(async()=>{const url=chrome.runtime.getURL(p);if(!p.startsWith('database.html'))return chrome.tabs.create({url});const base=chrome.runtime.getURL('database.html');const tabs=await chrome.tabs.query({});let tab=tabs.find(t=>t.url===base||t.url?.startsWith(base+'?'));if(!tab&&chrome.runtime.getContexts){const contexts=await chrome.runtime.getContexts({contextTypes:['TAB']});const ctx=contexts.find(c=>c.documentUrl===base||c.documentUrl?.startsWith(base+'?'));if(ctx)tab={id:ctx.tabId,windowId:ctx.windowId,url:ctx.documentUrl};}if(!tab)return chrome.tabs.create({url});await chrome.tabs.update(tab.id,{active:true,...(p.includes('?')&&tab.url!==url?{url}:{})});if(tab.windowId!=null)await chrome.windows.update(tab.windowId,{focused:true});return tab;});openQueue=task;return task;}
 chrome.action.onClicked.addListener(()=>openPage('database.html').catch(e=>console.error('Dashboard open failed:',e)));
@@ -61,13 +64,18 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
      .then(()=>reply({opened:true})).catch(()=>reply({opened:false}));
    return true;
  }
+ if(m?.type==='dd-grid-offer'){
+   if(sender.id!==chrome.runtime.id||sender.frameId!==0||!sender.url?.startsWith('https://nfsu2.xyz/'))return;
+   DDShareDemo.serial(()=>DDShareDemo.gridOffer(m)).then(reply).catch(()=>reply({error:true}));
+   return true;
+ }
  if(m?.type==='dd-bvr-confirm-pair'){
    if(!sender.url?.startsWith(chrome.runtime.getURL('bvr-pair.html')+'#')||sender.id!==chrome.runtime.id||
       sender.frameId!==0||!Number.isSafeInteger(m.owner)||m.owner<=0||!/^DEV-[A-F0-9]{20}$/.test(m.code)||
       !/^[a-zA-Z0-9_-]{2,20}$/.test(m.name)||m.consent!==true||typeof m.automatic!=='boolean')return;
    DDShareDemo.serial(()=>DDShareDemo.request({type:'dd-share-settings',dev:true,confirmed:true,withAnalysis:true,
-     pairCode:m.code,expectedOwner:m.owner,expectedName:m.name,automatic:m.automatic,allOnline:m.allOnline===true}))
-     .then(result=>reply({paired:!!result.link,automatic:result.automatic})).catch(e=>reply({paired:false,blocked:e.message==='DRIVER_BLOCKED'}));
+     consentScope:m.consentScope,pairCode:m.code,expectedOwner:m.owner,expectedName:m.name,automatic:m.automatic,allOnline:m.allOnline===true}))
+     .then(result=>reply({paired:!!result.link,automatic:result.automatic,referenceScope:result.referenceScope})).catch(e=>reply({paired:false,blocked:e.message==='DRIVER_BLOCKED'}));
    return true;
  }
  if(m?.type==='dd-bvr-picker'){
@@ -80,7 +88,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
    return true;
  }
  if(m?.type==='open-timing'){openPage('database.html').then(()=>reply({ok:true})).catch(e=>reply({error:String(e.message||e)}));return true;}
- if(!['dd-auto-retry-wake','dd-record-list','dd-record-read','dd-share-reference','dd-share-revoke-reference','dd-share-private','dd-share-analysis','dd-share-list','dd-share-available','dd-share-withdraw','dd-share-settings','dd-share-best','get-timing-data','dd-car-runs','dd-list','dd-save','dd-import','dd-assign','dd-select','dd-export','dd-detail','dd-delete','dd-post-analysis','dd-open-analysis','dd-storage','dd-confirm-estimate','dd-session-ref','dd-session-reset','dd-launch-history','dd-open-tools','dd-highway-save','dd-highway-reference','dd-racing-line','dd-highway-select'].includes(m?.type))return;
+ if(!['dd-leaderboard','dd-leaderboard-reference','dd-auto-retry-wake','dd-record-list','dd-record-read','dd-share-reference','dd-share-revoke-reference','dd-share-private','dd-share-analysis','dd-share-list','dd-share-available','dd-share-withdraw','dd-share-settings','dd-share-best','get-timing-data','dd-car-runs','dd-list','dd-save','dd-import','dd-assign','dd-select','dd-export','dd-detail','dd-delete','dd-post-analysis','dd-open-analysis','dd-storage','dd-confirm-estimate','dd-session-ref','dd-session-reset','dd-launch-history','dd-open-tools','dd-highway-save','dd-highway-reference','dd-racing-line','dd-highway-select'].includes(m?.type))return;
  const dashboard=['dashboard.html','database.html'].some(p=>sender.url?.startsWith(chrome.runtime.getURL(p)));
  const game=sender.url?.startsWith('https://nfsu2.xyz/');const editor=sender.url===chrome.runtime.getURL('hud-editor.html')&&m.type==='dd-share-settings';
  if(!dashboard&&!game&&!editor)return;
@@ -91,6 +99,10 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
    await DDShareDemo.resumeRetries();
    return {};
  }
+ if(m.type==='dd-leaderboard'||m.type==='dd-leaderboard-reference'){
+   if(!dashboard||!sender.url.startsWith(chrome.runtime.getURL('database.html')))throw Error('Database only');
+   return DDShareDemo.leaderboard(m);
+ }
  if(m.type==='dd-record-list'||m.type==='dd-record-read'){
    if(!game)throw Error('Game only');
    return DDShareDemo.records(m);
@@ -100,6 +112,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
      if(!dashboard)throw Error('Database only');
      return DDShareDemo.batch();
    }
+   if((m.consentScope||m.extendReferences)&&!editor)throw Error('Settings only');
    if(m.allOnline&&!editor&&!dashboard)throw Error('Settings only');
    if(m.recordOption&&!editor)throw Error('Use HUD settings');
    if(['dd-share-reference','dd-share-revoke-reference'].includes(m.type)&&!dashboard)throw Error('Database only');

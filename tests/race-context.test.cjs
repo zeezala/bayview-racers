@@ -18,6 +18,17 @@ const feed = (frame, bop, extras) => ({
 
 function capture() {
   assert.deepEqual(context.start(feed(1)).snapshot(), {bop:null});
+  const missing = context.start(feed(1));
+  assert.equal(missing.snapshot(true).bopReason,'NOT_FOUND');
+  missing.sample(feed(2,{ready:false}));
+  assert.equal(missing.snapshot(true).bopReason,'NOT_READY');
+  missing.sample(feed(3,{mass:'bad'}));
+  missing.sample(feed(4));
+  assert.equal(missing.snapshot(true).bopReason,'INVALID');
+  missing.sample(feed(5,off));
+  assert.deepEqual(missing.snapshot(true),{bop:{...off,changed:false}});
+  assert.equal(context.start(null).snapshot(true).bopReason,'UNKNOWN');
+  assert.equal(context.missingReason('text'),undefined);
   assert.equal(context.label(null), 'BoP unavailable');
   assert.equal(context.label(off), 'BoP off');
   assert.equal(context.label(neutral), 'BoP active · No changes');

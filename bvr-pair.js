@@ -32,12 +32,14 @@
       const {code}=grant;
       if(!code)throw Error();
       const result=await chrome.runtime.sendMessage({type:'dd-bvr-confirm-pair',owner:driver.owner,
-        name:driver.name,code,consent:true,automatic:true,allOnline:true});
+        name:driver.name,code,consent:true,automatic:true,allOnline:true,consentScope:'leaderboard-v1'});
       if(result?.blocked)return blocked();
       if(!result?.paired)throw Error();
       $('choices').hidden=$('confirm').hidden=true;
       $('driver').textContent='Connected · '+driver.name;
-      $('status').textContent='Auto-sharing is on. If prompted, confirm public sharing in your website profile.';
+      $('status').textContent=result.referenceScope==='leaderboard-v1'?
+        'Auto-sharing is on. If prompted, confirm public sharing in your website profile.':
+        'Connected. Leaderboard telemetry could not be confirmed. Retry in Website connection.';
       $('destination').textContent='bvracers.xyz';
       $('cancel').textContent='Done';
       $('cancel').disabled=false;

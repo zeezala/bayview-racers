@@ -16,7 +16,11 @@ with sync_playwright() as pw:
   window.chrome.runtime={getManifest:()=>({version:'1.2.3.4'}),sendMessage:async m=>{
     shareChecks.push(m);
     if(m.type!=='dd-share-settings')throw Error('Unexpected online request');
-    if(m.allOnline&&m.confirmed)Object.assign(profile,{automatic:m.automatic,readRecords:m.automatic,shareRecords:m.automatic,highwayConsent:m.automatic});
+    if(m.extendReferences){
+      if(window.failGrant)return {error:'Connection unavailable'};
+      profile.referenceScope=m.consentScope;
+    }
+    if(m.allOnline&&m.confirmed)Object.assign(profile,{automatic:m.automatic,readRecords:m.automatic,shareRecords:m.automatic,highwayConsent:m.automatic,referenceScope:m.automatic?m.consentScope:null});
     return {...profile};
   }};
  }""")
@@ -393,7 +397,38 @@ with sync_playwright() as pw:
  assert not errors,errors
  print('PASS Race HUD only, units, offline completion, visibility and rollback without a preset')
  p.evaluate("state=>{window.profile=state}",previous_profile)
+ p.evaluate("""()=>dispatchEvent(new MessageEvent('message',{source:window,origin:'https://nfsu2.xyz',
+    data:{...messages.find(m=>m?.ddEditor==='baseline'),ddEditor:'init',first:false}}))""")
+ f.locator('#nav [data-page=website]').click()
+ f.locator('#bestSharing').get_by_text('Other paired drivers can use your full telemetry only',exact=False).wait_for()
+ assert f.locator('#autoBest').evaluate('n=>n.checked&&!n.indeterminate')
+ assert f.locator('#autoBestAllow').is_hidden()
+ assert p.evaluate("!shareChecks.some(m=>m.allOnline||m.consentScope)&&!profile.referenceScope")
+ print('PASS existing record-only sharing stays on without consent prompt or automatic expansion')
+ scope=f.locator('#allowGridReferences')
+ assert scope.is_visible() and scope.is_enabled()
+ assert 'previously shared runs' in f.locator('#gridScopeDetails').inner_text()
+ for width,height in [(1280,720),(960,600),(1600,900)]:
+    p.set_viewport_size(dict(width=width,height=height))
+    scope.scroll_into_view_if_needed()
+    assert scope.evaluate("n=>n.parentElement.scrollWidth<=n.parentElement.clientWidth+1&&n.getBoundingClientRect().right<=innerWidth")
+ p.evaluate("window.failGrant=true")
+ scope.click()
+ f.get_by_text('Could not confirm Grid permission.',exact=False).wait_for()
+ assert scope.is_enabled() and p.evaluate('profile.automatic&&!profile.referenceScope')
+ p.evaluate("window.failGrant=false")
+ scope.click()
+ scope.wait_for(state='hidden')
+ assert p.evaluate("""shareChecks.at(-1).extendReferences&&shareChecks.at(-1).confirmed&&
+   shareChecks.at(-1).link===profile.link&&!('automatic' in shareChecks.at(-1))&&
+   profile.referenceScope==='leaderboard-v1'&&profile.automatic""")
+ f.get_by_role('button',name='Overview',exact=True).click()
+ f.locator('#nav [data-page=website]').click()
+ f.get_by_text('All paired drivers can use your shared telemetry',exact=False).wait_for()
+ assert scope.is_hidden() and p.evaluate("shareChecks.filter(m=>m.extendReferences).length===2")
+ print('PASS optional Grid permission, failure, deliberate retry, no prompt or request on reopening')
  p.evaluate("""()=>{
+   delete profile.referenceScope;
    profile.shareRecords=false;
    dispatchEvent(new MessageEvent('message',{source:window,origin:'https://nfsu2.xyz',
       data:{...messages.find(m=>m?.ddEditor==='baseline'),ddEditor:'init',first:false}}));
@@ -401,12 +436,13 @@ with sync_playwright() as pw:
  f.locator('#nav [data-page=website]').click()
  assert f.locator('#bestSharing input[type=checkbox]:visible').count()==1
  assert f.locator('#autoBest').evaluate('n=>n.indeterminate')
+ assert scope.is_hidden()
  f.locator('#autoBest').click()
  f.locator('#autoBestCancel').click()
  assert p.evaluate("!shareChecks.some(m=>m.allOnline)")
  f.locator('#autoBest').click()
  f.locator('#autoBestAllow').click()
- assert p.evaluate("shareChecks.at(-1).allOnline&&profile.shareRecords&&profile.automatic&&profile.readRecords")
+ assert p.evaluate("shareChecks.at(-1).allOnline&&profile.referenceScope==='leaderboard-v1'&&profile.shareRecords&&profile.automatic&&profile.readRecords")
  f.locator('#autoBest').click()
  assert p.evaluate("shareChecks.at(-1).allOnline&&!profile.shareRecords&&!profile.automatic&&!profile.readRecords")
  assert not errors,errors

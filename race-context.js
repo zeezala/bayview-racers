@@ -5,6 +5,8 @@
   const modes = new Set(['off', 'models', 'full']);
   const sources = new Set(['none', 'lobby', 'bigrace', 'solo', 'canyon']);
   const reasons = new Set(['line', 'outrun-win', 'outrun-loss', 'blown', 'totalled', 'timeout']);
+  const missingCodes = new Set(['NOT_FOUND','NOT_READY','INVALID','LOST','UNKNOWN']);
+  const missingReason = code => missingCodes.has(code) ? code : undefined;
   const maxChanges = 16;
   const count = v => Number.isSafeInteger(v) && v >= 0 ? v : null;
   const num = v => Number.isFinite(v) ? v : null;
@@ -47,6 +49,7 @@
     let finishes = count(go?.events?.raceFinishes), ended = false, lastFrame = -1;
     let first = null, current = null, pending = null;
     const changes = [];
+    let missing = 'UNKNOWN';
 
     function sample(m) {
       if (ended || !m || m.car === false || m.state?.replay ||
@@ -72,6 +75,12 @@
         return;
       }
       const bop = read(m);
+      if (!bop && !first) {
+        if (m.bopReady === false || m.bop?.ready === false) {
+          if (missing !== 'INVALID') missing = 'NOT_READY';
+        } else if (m.bop != null) missing = 'INVALID';
+        else if (missing === 'UNKNOWN') missing = 'NOT_FOUND';
+      }
       if (!bop || (current && !bop.active)) {
         pending = null;
         return;
@@ -92,8 +101,9 @@
       pending = null;
     }
 
-    function snapshot() {
+    function snapshot(diagnostics = false) {
       const result = {bop: first && {...first}};
+      if (diagnostics && !first) result.bopReason = missing;
       if (changes.length) result.bopChanges = history(first, changes);
       return result;
     }
@@ -142,7 +152,7 @@
     };
   }
 
-  const api = {start, read, clean, history, label, diagnostic};
+  const api = {start, read, clean, history, label, diagnostic, missingReason};
   if (typeof module !== 'undefined') module.exports = api;
   else root.DDRaceContext = api;
 })(globalThis);

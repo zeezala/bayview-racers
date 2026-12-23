@@ -25,6 +25,10 @@ def install(page):
             storage: {
                 local: {
                     get: async () => structuredClone(mem),
+                    remove: async keys => {
+                        for(const key of [].concat(keys))delete mem[key];
+                        localStorage.testPrefs = JSON.stringify(mem);
+                    },
                     set: async patch => {
                         if (window.failPost && patch.ddShareDemoV1) throw Error('Simulated outage');
                         Object.assign(mem, structuredClone(patch));
@@ -342,11 +346,11 @@ def check_weekly(page, samples):
         const save=run=>call('dd-save',{run,shareCapture:'panel-gate'},true);
         const history=[],posts=[];
         const original=fetch;
-        let paused=false;
+        let paused=false,diagnostics=false;
         window.fetch=async (url,req)=>{
           if(url.startsWith(location.origin))return original(url,req);
           assert(url.startsWith('https://dev.bvracers.xyz/extension/'),'wrong origin');
-          if(req.method==='GET')return Response.json({results:history});
+          if(req.method==='GET')return Response.json({results:history},{headers:diagnostics?{'X-BVR-Bop-Diagnostics':'1'}:{}});
           if(req.method==='DELETE'){
             const row=history.find(r=>url.endsWith('/results/'+r.id)&&req.headers['X-Run-Id']===r.runId);
             assert(row,'withdrawal identified by result and run');
@@ -384,7 +388,10 @@ def check_weekly(page, samples):
           return pool.sort((a,b)=>a.duration-b.duration)[0]?.id;
         };
         assert(await bestRef()===undefined,'Week 0 only available by explicit choice');
-        const week1=await save(capture('week1',66,boundary-1,{bop:{...bop,driver:'Local only'},
+        const week1=await save(capture('week1',66,boundary-1,{
+          telemetryColumns:DDFeed.columns,telemetry:capture('week1',66,boundary-1).points.map(([t,x,y,z,speed])=>
+            DDFeed.columns.map(name=>({receivedMs:t*1000,x,y,z,speed}[name]??0))),
+          bop:{...bop,driver:'Local only'},
           bopChanges:[{frame:5,bop:{...bop,engine:1}}]}));
         assert(week1.record?.weekly&&week1.record.allTime&&week1.record.gainMs===null&&
           week1.share.weekId===1&&!week1.share.shared&&posts.length===1,'manual week 1 despite faster archive');
@@ -392,19 +399,22 @@ def check_weekly(page, samples):
           posts.length===1,'consent never posts existing runs');
         paused=true;
         assert(await bestRef()==='week1','new week starts with prior reference despite faster archive');
-        const week2=await save(capture('week2',70,boundary,{carKey:999}));
+        const week2=await save(capture('week2',70,boundary,{carKey:999,bop:null,bopReason:'INVALID'}));
         assert(week2.saved&&week2.share?.autoFailed&&!week2.share.shared&&week2.share.error==='UPLOADS_PAUSED'&&
           !week2.record.allTime&&week2.record.gainMs===null,'first slower weekly PB, autosave survives pause');
         assert(posts.at(-1).weekId===2&&posts.at(-1).finishedAt===boundary&&posts.at(-1).bop===null,
           'Monday at 05:00 Prague belongs to the new week');
         assert(await bestRef()==='week2','first slower weekly lap becomes reference despite upload pause');
         assert(!(await call('dd-storage')).policy.auto,'legacy cleanup cannot remove weekly history');
+        assert(!('bopReason' in posts.at(-1)),'old server receives the original format');
+        diagnostics=true;
         const pausedManual=await manual('week2');
+        assert(posts.at(-1).bopReason==='INVALID','missing BoP reason on negotiated public upload');
         assert(pausedManual.error==='UPLOADS_PAUSED'&&!pausedManual.shared&&
           (await DDDB.get('week2')).duration===70,'manual pause preserves run');
         const count=posts.length;
         assert(!(await save(capture('week2-tie',70,boundary+5))).share&&
-          !(await save(capture('week2-slower',73,boundary+10))).share&&
+          !(await save(capture('week2-slower',73,boundary+10,{bop:null,bopReason:'NOT_FOUND'}))).share&&
           (await manual('week2-slower')).error&&posts.length===count,'ties and slower attempts stay local');
         assert((await list()).filter(i=>!i.shared).length===2,'no upload receipt for paused attempts');
         paused=false;
@@ -434,7 +444,7 @@ def check_weekly(page, samples):
         assert(remaining.find(i=>i.weekId===1).withdrawn&&remaining.filter(i=>i.shared).length===2&&
           (await DDDB.get('week1')).duration===66,'other weeks and original garage untouched');
         const personal=await call('dd-share-private',{...options,runId:'week2-slower',confirmed:true});
-        assert(personal.saved&&posts.at(-1).weekId===2,'private weekly attempts explicit only');
+        assert(personal.saved&&posts.at(-1).weekId===2&&posts.at(-1).bopReason==='NOT_FOUND','private weekly attempts explicit only');
         assert(await bestRef()==='week2-better','faster weekly run replaces the weekly reference');
         const absolute=await save(capture('absolute',61,boundary+20));
         assert(absolute.record.allTime&&!absolute.record.ladder,'lifetime best ignores wrong-week receipt');
@@ -453,7 +463,66 @@ def check_weekly(page, samples):
         const toggle=automatic=>setting({...options,allOnline:true,automatic,confirmed:true});
         const unified=await toggle(true);
         assert(unified.automatic&&unified.shareRecords&&unified.readRecords&&unified.highwayConsent,'single opt-in');
+        assert(!unified.referenceScope,'old consent was not upgraded');
+        const priorBoardFetch=window.fetch;
+        const filter={course:'uphill',carKey:'corolla',weekId:null};
+        let grants=0,revoked=false,referenceSent,denyGrant=false;
+        window.fetch=async(url,req)=>{
+          if(url.endsWith('/reference/share')){
+            referenceSent=JSON.parse(req.body);
+            return Response.json({shared:true,id:referenceSent.id});
+          }
+          if(url.endsWith('/reference/consent')){
+            const body=JSON.parse(req.body);
+            assert(body.consent===true&&body.consentScope==='leaderboard-v1','explicit confirmation');
+            if(denyGrant)return Response.json({confirmed:false});
+            grants++;
+            return Response.json({confirmed:true});
+          }
+          if(!url.includes('/leaderboard'))return priorBoardFetch(url,req);
+          assert(req.headers['X-Delta-Device']&&req.method==='POST','authenticated list');
+          const row={id:7,rank:1,timeMs:62000,driver:'Apex',mine:false,weekId:2,bop,bopStable:true,hasReference:true};
+          if(url.endsWith('/leaderboard'))return Response.json({...filter,currentWeek:2,rows:[row]});
+          if(revoked)return Response.json({error:'Unavailable'},{status:404});
+          return Response.json({...filter,currentWeek:2,row,reference:{version:1}});
+        };
+        assert((await call('dd-leaderboard',filter,true)).error,'database only');
+        assert((await call('dd-leaderboard',{...filter,weekId:-1})).error,'invalid filter');
+        const boardList=await call('dd-leaderboard',filter);
+        assert(boardList.rows?.[0]?.id===7&&!grants,'board without broader opt-in '+JSON.stringify(boardList));
+        const getRef=()=>call('dd-leaderboard-reference',{...filter,id:7});
+        assert((await getRef()).reference.version===1,'available reference');
+        revoked=true;
+        assert((await getRef()).error,'withdrawn reference');
+        const captured=await DDDB.get('week1');
+        chrome.runtime.getManifest=()=>({version:captured.captureVersion});
+        const uploadReference=()=>call('dd-share-reference',{...options,id:history.find(h=>h.runId==='week1').id,runId:'week1',confirmed:true});
+        const originalScope=await uploadReference();
+        assert(originalScope.shared&&referenceSent&&!('consentScope' in referenceSent)&&!('bopStable' in referenceSent),'no new fields on previous permission '+JSON.stringify(originalScope));
+        const grantOptions={...options,allOnline:true,automatic:true,confirmed:true,consentScope:'leaderboard-v1'};
+        assert((await setting(grantOptions)).error&&!grants,'cannot expand via database IPC');
+        const extend={extendReferences:true,link:options.link,consentScope:'leaderboard-v1',confirmed:true};
+        const optIn=(patch={})=>call('dd-share-settings',{...extend,...patch},'editor');
+        assert((await setting(extend)).error&&(await call('dd-share-settings',extend,true)).error,'editor only');
+        assert((await optIn({link:'stale'})).error&&(await optIn({confirmed:false})).error&&!grants,'stale or absent consent');
+        const prior=structuredClone(mem.ddLocalBoardV1), postsBeforeGrant=posts.length;
+        denyGrant=true;
+        assert((await optIn()).error&&!grants&&JSON.stringify(mem.ddLocalBoardV1)===JSON.stringify(prior),'no acknowledgement');
+        denyGrant=false;
+        const [first,again]=await Promise.all([optIn(),optIn()]);
+        prior.profile.referenceScope='leaderboard-v1';
+        assert(first.referenceScope===prior.profile.referenceScope&&again.referenceScope===first.referenceScope&&grants===1,'duplicate');
+        assert(posts.length===postsBeforeGrant&&JSON.stringify(mem.ddLocalBoardV1)===JSON.stringify(prior),'scope-only update');
+        await toggle(false);
+        assert((await optIn()).error&&!(await setting({})).automatic&&grants===1,'do not enable disabled sharing');
+        const broad=await call('dd-share-settings',grantOptions,'editor');
+        assert(grants===2&&broad.referenceScope==='leaderboard-v1'&&(await setting({})).referenceScope===broad.referenceScope,'one additional explicit opt-in');
+        await uploadReference();
+        assert(referenceSent.consentScope==='leaderboard-v1'&&referenceSent.bopStable===false,'confirmed scope and change in BoP');
+        delete chrome.runtime.getManifest;
+        window.fetch=priorBoardFetch;
         const off=await toggle(false);
+        assert(!off.referenceScope,'removed broad scope');
         assert(!off.automatic&&!off.shareRecords&&!off.readRecords&&!off.highwayConsent,'single opt-out');
         const batch=()=>call('dd-share-available');
         assert((await call('dd-share-available',{},true)).error,'batch restricted to database');
